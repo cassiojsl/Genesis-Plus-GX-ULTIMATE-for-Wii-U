@@ -430,29 +430,38 @@ int slot_load(int slot, int device)
 
     /* Get file size */
     fseek(fp, 0, SEEK_END);
-    filesize = ftell(fp);
+    long fsize = ftell(fp);
     fseek(fp, 0, SEEK_SET);
 
-    /* allocate buffer */
-    buffer = (u8 *)memalign(32,filesize);
+    /* Validate file size (state: exact maximum, SRAM: 64 KB max.) */
+    if ((fsize <= 0) || (fsize > ((slot > 0) ? (pico32x_active ? pico32x_state_size() : STATE_SIZE) : 0x10000)))
+    {
+      GUI_WaitPrompt("Error","Invalid save file !");
+      fclose(fp);
+      return 0;
+    }
+    filesize = (unsigned long)fsize;
+
+    /* allocate buffer (full state size: state_load has no length argument) */
+    unsigned long allocsize = (slot > 0) ? (pico32x_active ? pico32x_state_size() : STATE_SIZE) : filesize;
+    buffer = (u8 *)memalign(32, allocsize);
     if (!buffer)
     {
       GUI_WaitPrompt("Error","Unable to allocate memory !");
       fclose(fp);
       return 0;
     }
+    memset(buffer, 0, allocsize);
 
-    /* Read into buffer (2k blocks) */
-    while (filesize > CHUNKSIZE)
+    /* Read into buffer */
+    if (fread(buffer, 1, filesize, fp) != filesize)
     {
-      fread(buffer + done, CHUNKSIZE, 1, fp);
-      done += CHUNKSIZE;
-      filesize -= CHUNKSIZE;
+      GUI_WaitPrompt("Error","Unable to read save file !");
+      fclose(fp);
+      free(buffer);
+      return 0;
     }
-
-    /* Read remaining bytes */
-    fread(buffer + done, filesize, 1, fp);
-    done += filesize;
+    done = filesize;
 
     /* Close file */
     fclose(fp);
@@ -703,8 +712,10 @@ int slot_save(int slot, int device)
       sprintf(filename, "%s/saves/%s.srm", DEFAULT_PATH, rom_filename);
     }
 
-    /* Open file */
-    FILE *fp = fopen(filename, "wb");
+    /* Write to a temporary file first, so a failure never destroys the existing save */
+    char tmpname[MAXPATHLEN + 8];
+    snprintf(tmpname, sizeof(tmpname), "%s.tmp", filename);
+    FILE *fp = fopen(tmpname, "wb");
     if (!fp)
     {
       GUI_WaitPrompt("Error","Unable to open file !");
@@ -712,21 +723,22 @@ int slot_save(int slot, int device)
       return 0;
     }
 
-    /* Write from buffer (2k blocks) */
-    while (filesize > CHUNKSIZE)
-    {
-      fwrite(buffer + done, CHUNKSIZE, 1, fp);
-      done += CHUNKSIZE;
-      filesize -= CHUNKSIZE;
-    }
-
-    /* Write remaining bytes */
-    fwrite(buffer + done, filesize, 1, fp);
-    done += filesize;
-
-    /* Close file */
-    fclose(fp);
+    int ok = (fwrite(buffer, 1, filesize, fp) == filesize);
+    ok = (fflush(fp) == 0) && ok;
+    ok = (fclose(fp) == 0) && ok;
     free(buffer);
+
+    if (ok)
+    {
+      remove(filename); /* rename() does not replace an existing file on all FAT stacks */
+      ok = (rename(tmpname, filename) == 0);
+    }
+    if (!ok)
+    {
+      remove(tmpname);
+      GUI_WaitPrompt("Error","Unable to write file !");
+      return 0;
+    }
 
     /* Close message box */
     GUI_MsgBoxClose();

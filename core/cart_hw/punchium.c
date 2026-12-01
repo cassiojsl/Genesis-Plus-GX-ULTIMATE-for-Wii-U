@@ -183,7 +183,7 @@ static const uint8 punchium_volume_table[256] = // Логарифмическа�
 	0xF9, 0xF9, 0xFA, 0xFA, 0xFB, 0xFB, 0xFC, 0xFC, 0xFC, 0xFD, 0xFD, 0xFE, 0xFE, 0xFE, 0xFF, 0xFF, 
 };
 
-static void punchium_decoder_type(int src, uint8 *dst);
+static void punchium_decoder_type(int src, uint8 *dst, int dstmax);
 
 #if TILE_CACHE_ENABLE
 #if TILE_CACHE_HASH_SIZE >= MAX_TILE_CACHE_ENTRIES
@@ -304,7 +304,7 @@ static void tile_cache_decoder(uint32_t src, uint8_t *dst, int need)
 {
 	// Если кэш выключен, просто декомпрессируем
 	if (!punchium_tile_cache || !tile_cache.entries || (need > MAX_TILE_SIZE)) {
-		punchium_decoder_type(src, dst);
+		punchium_decoder_type(src, dst, 0x10000); /* tile_ram */
 		return;
 	}
 
@@ -321,7 +321,7 @@ static void tile_cache_decoder(uint32_t src, uint8_t *dst, int need)
 	}
 
 	// Декомпрессия если не найдено в кэше
-	punchium_decoder_type(src, dst);
+	punchium_decoder_type(src, dst, 0x10000); /* tile_ram */
 	
 	// Добавление в кэш
 	uint32_t lru_index = find_replacement_slot();
@@ -914,11 +914,24 @@ void punchium_audio(int cycles)
 	punchium_track.track_last = punchium_s.music_track;
 }
 
-// Декомпрессия LZ-RLE (используется для тайлов/анимаций).
-static void punchium_decoder_lz_rle(uint src, uint8 *dst)
+/* Bounds-checked access for the decoders: the compressed data comes from the
+   ROM and the destination registers from the game, neither can be trusted.
+   On any violation 'derr' is set and the decoder stops (decoded size 0). */
+static inline int punchium_dread(uint *src, int *derr)
 {
-	int size = 0;
-	int len, lz, rle, code;
+	uint a = (*src)++;
+	if( a >= MAXROMSIZE ) { *derr = 1; return 1; }
+	return PAP_ROM8(a);
+}
+#define DREAD()      punchium_dread(&src, &derr)
+#define DWRITE(v)    do { if ((size < 0) || ((size | 1) >= dstmax)) derr = 1; else dst[size ^ 1] = (v); } while (0)
+#define DLZ(l)       (((l) >= 0) && ((l) < size) && (((l) | 1) < dstmax) ? dst[(l) ^ 1] : (derr = 1, 0))
+
+// Декомпрессия LZ-RLE (используется для тайлов/анимаций).
+static void punchium_decoder_lz_rle(uint src, uint8 *dst, int dstmax)
+{
+	int size = 0, derr = 0;
+	int len, lz = 0, rle = 0, code;
 
 
 #if 0
@@ -928,28 +941,28 @@ static void punchium_decoder_lz_rle(uint src, uint8 *dst)
 
 
 	while(1) {
-		int type = PAP_ROM8(src++);
+		int type = DREAD();
 
 		code = type >> 6;
 		len = type & 0x3F;
 
 
-		if( (code == 0) && (len == 0))
+		if( derr || ((code == 0) && (len == 0)) )
 			break;
 
 		else if( code == 1 )
-			rle = PAP_ROM8(src++);
+			rle = DREAD();
 
 		else if( code == 2 )
-			lz = size - PAP_ROM8(src++);
+			lz = size - DREAD();
 
 
-		while( len-- > 0 ) {
+		while( (len-- > 0) && !derr ) {
 			switch(code) {
-			case 0: dst[(size++)^1] = PAP_ROM8(src++); break;
-			case 1: dst[(size++)^1] = rle; break;
-			case 2: dst[(size++)^1] = dst[(lz++)^1]; break;
-			case 3: dst[(size++)^1] = 0; break;
+			case 0: DWRITE(DREAD()); size++; break;
+			case 1: DWRITE(rle); size++; break;
+			case 2: DWRITE(DLZ(lz)); size++; lz++; break;
+			case 3: DWRITE(0); size++; break;
 			}
 		}
 	}
@@ -960,13 +973,13 @@ static void punchium_decoder_lz_rle(uint src, uint8 *dst)
 #endif
 
 
-	punchium_s.decoder_size = size;
+	punchium_s.decoder_size = derr ? 0 : size;
 }
 
 // Декомпрессия LZO (более сложный алгоритм).
-static void punchium_decoder_lzo(uint src, uint8 *dst)
+static void punchium_decoder_lzo(uint src, uint8 *dst, int dstmax)
 {
-	int size = 0;
+	int size = 0, derr = 0;
 	int len = 0, lz = 0, raw = 0;
 	int state = 0;
 
@@ -978,7 +991,8 @@ static void punchium_decoder_lzo(uint src, uint8 *dst)
 
 
 	while(1) {
-		int code = PAP_ROM8(src++);
+		int code = DREAD();
+		if( derr ) break;
 
 		if( code & 0x80 ) goto code_80;
 		if( code & 0x40 ) goto code_40;
@@ -994,7 +1008,7 @@ code_00:
 				int extra = 0;
 
 				while(1) {
-					raw = PAP_ROM8(src++);
+					raw = DREAD();
 					if( raw ) break;
 
 					extra += 255;
@@ -1014,7 +1028,7 @@ code_00:
 			raw = code & 0x03;
 			lz = (code >> 2) & 0x03;
 
-			lz += PAP_ROM8(src++) << 2;
+			lz += DREAD() << 2;
 			lz += 1;
 
 			len = 2;
@@ -1025,7 +1039,7 @@ code_00:
 			raw = code & 0x03;
 			lz = (code >> 2) & 0x03;
 
-			lz += PAP_ROM8(src++) << 2;
+			lz += DREAD() << 2;
 			lz += 2049;
 
 			len = 3;
@@ -1040,7 +1054,7 @@ code_10:
 			int extra = 0;
 
 			while(1) {
-				len = PAP_ROM8(src++);
+				len = DREAD();
 				if( len ) break;
 
 				extra += 255;
@@ -1054,11 +1068,11 @@ code_10:
 
 		lz = ((code >> 3) & 1) << 14;
 
-		code = PAP_ROM8(src++);
+		code = DREAD();
 		raw = code & 0x03;
 		lz += code >> 2;
 
-		lz += PAP_ROM8(src++) << 6;
+		lz += DREAD() << 6;
 		lz += 16384;
 
 		if( lz == 16384 ) break;
@@ -1072,7 +1086,7 @@ code_20:
 			int extra = 0;
 
 			while(1) {
-				len = PAP_ROM8(src++);
+				len = DREAD();
 				if( len ) break;
 
 				extra += 255;
@@ -1084,11 +1098,11 @@ code_20:
 		len += 2;
 
 
-		code = PAP_ROM8(src++);
+		code = DREAD();
 		raw = code & 0x03;
 
 		lz = code >> 2;
-		lz += PAP_ROM8(src++) << 6;
+		lz += DREAD() << 6;
 		lz += 1;
 
 		goto copy_loop;
@@ -1099,7 +1113,7 @@ code_40:
 		len = ((code >> 5) & 1) + 3;
 		lz = (code >> 2) & 0x07;
 
-		lz += PAP_ROM8(src++) << 3;
+		lz += DREAD() << 3;
 		lz += 1;
 
 		goto copy_loop;
@@ -1110,7 +1124,7 @@ code_80:
 		len = ((code >> 5) & 0x03) + 5;
 		lz = (code >> 2) & 0x07;
 
-		lz += PAP_ROM8(src++) << 3;
+		lz += DREAD() << 3;
 		lz += 1;
 
 
@@ -1123,14 +1137,14 @@ copy_loop:
 		
 		lz = size - lz;
 
-		while(1) {
+		while(!derr) {
 			if( len > 0 ) {
-				dst[(size++)^1] = dst[(lz++)^1];
+				DWRITE(DLZ(lz)); size++; lz++;
 				len--;
 			}
 
 			else if( raw > 0 ) {
-				dst[(size++)^1] = PAP_ROM8(src++);
+				DWRITE(DREAD()); size++;
 				raw--;
 			}
 
@@ -1146,19 +1160,28 @@ copy_loop:
 #endif
 
 
-	punchium_s.decoder_size = size;
+	punchium_s.decoder_size = derr ? 0 : size;
 }
 
+#undef DREAD
+#undef DWRITE
+#undef DLZ
+
 // Выбор декомпрессора на основе заголовка данных.
-static void punchium_decoder_type(int src, uint8 *dst)
+static void punchium_decoder_type(int src, uint8 *dst, int dstmax)
 {
+	if( (src < 0) || ((uint)src >= MAXROMSIZE) ) {
+		punchium_s.decoder_size = 0;
+		return;
+	}
+
 	int type = PAP_ROM8(src++);
 
 	if( type == 0x80 )
-		punchium_decoder_lz_rle(src, dst);
+		punchium_decoder_lz_rle(src, dst, dstmax);
 
 	else if( type == 0x81 )
-		punchium_decoder_lzo(src, dst);
+		punchium_decoder_lzo(src, dst, dstmax);
 
 	else {
 #if DEBUG_MODE
@@ -1190,7 +1213,7 @@ static void punchium_decoder(int mode)
 	}
 #endif
 
-	punchium_decoder_type(ptr, punchium_s.decoder_ram + offset);
+	punchium_decoder_type(ptr, punchium_s.decoder_ram + offset, (int)sizeof(punchium_s.decoder_ram) - offset);
 	punchium_s.decoder_mode = mode;
 	punchium_s.decoder_ptr = offset;
 
@@ -1477,7 +1500,7 @@ reload:
 #if TILE_CACHE_ENABLE
 		tile_cache_decoder(ptr, tile_ram, ofs * 0x20 + tileSize);
 #else
-		punchium_decoder_type(ptr, tile_ram);
+		punchium_decoder_type(ptr, tile_ram, sizeof(tile_ram));
 #endif
 		pap_copy68k(punchium_s.ram + src, tile_ram + ofs * 0x20, tileSize);
 		//if( !tiledupe && dmaPtr < dmalimit && vram < vramlimit && tile < tilelimit)
@@ -1649,7 +1672,7 @@ static void punchium_scaler_init(int arg)
 #endif
 
 	int ptr = (*(uint16 *)(punchium_s.ram + 0x1E10) << 16) + *(uint16 *)(punchium_s.ram + 0x1E12);
-	punchium_decoder_type(ptr, temp);
+	punchium_decoder_type(ptr, temp, sizeof(temp));
 
 
 	out = 0;
@@ -1823,7 +1846,7 @@ static void punchium_boot(int arg)
 	punchium_tile_ptr = (*(uint16*)(punchium_s.ram + 0x1E28) << 16) + *(uint16*)(punchium_s.ram + 0x1E2A);
 
 	/* punchium_wave_unpack(punchium_wave_ptr, punchium_wave_ram); */
-	punchium_decoder_type(punchium_sprite_ptr, punchium_obj_ram);
+	punchium_decoder_type(punchium_sprite_ptr, punchium_obj_ram, sizeof(punchium_obj_ram));
 	punchium_s.decoder_size = 0;
 
 #if DEBUG_MODE
@@ -1872,7 +1895,7 @@ static void punchium_music(int track)
 
 
 	int ptr = (*(uint16*)(cart.rom + punchium_music_ptr + track*4)<<16) + (*(uint16*)(cart.rom + punchium_music_ptr + track*4 + 2));
-	punchium_decoder_type(punchium_music_ptr + ptr, punchium_s.music_ram);
+	punchium_decoder_type(punchium_music_ptr + ptr, punchium_s.music_ram, sizeof(punchium_s.music_ram));
 	punchium_s.decoder_size = 0;
 
 	punchium_s.music_section = 0;
@@ -2719,7 +2742,7 @@ static void punchium_init()
 	punchium_sprite_ptr = (*(uint16*)(cart.rom + 0x10014)<< 16) + *(uint16*)(cart.rom + 0x10016);
 	punchium_tile_ptr = (*(uint16*)(cart.rom + ptr + 0x780)<< 16) + *(uint16*)(cart.rom + ptr + 0x782);
 
-	punchium_decoder_type(punchium_sprite_ptr, punchium_obj_ram);
+	punchium_decoder_type(punchium_sprite_ptr, punchium_obj_ram, sizeof(punchium_obj_ram));
 	punchium_s.decoder_size = 0;
 
 	*(uint16*)(punchium_s.ram + 0x192) = 0x3634;  /* 6-button, multitap */
