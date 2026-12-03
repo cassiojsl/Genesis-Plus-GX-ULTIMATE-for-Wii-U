@@ -305,6 +305,15 @@ int load_archive(char *filename, unsigned char *buffer, int maxsize, char *exten
     size = ftell(fd);
     fseek(fd, 0, SEEK_SET);
 
+    /* Invalid or empty file */
+    if (size <= 0)
+    {
+      fclose(fd);
+      GUI_WaitPrompt("Error","Unable to read file");
+      SILENT = 0;
+      return 0;
+    }
+
     /* Check ROM size */
     if (size > MAXROMSIZE)
     {
@@ -324,21 +333,41 @@ int load_archive(char *filename, unsigned char *buffer, int maxsize, char *exten
     /* filename extension */
     if (extension)
     {
-      memcpy(extension, &filename[strlen(filename) - 3], 3);
-      extension[3] = 0;
+      size_t len = strlen(filename);
+      if (len >= 3)
+      {
+        memcpy(extension, &filename[len - 3], 3);
+        extension[3] = 0;
+      }
+      else
+      {
+        extension[0] = 0;
+      }
     }
 
     /* Read into buffer */
     int left = size;
     while (left > CHUNKSIZE)
     {
-      fread(buffer, CHUNKSIZE, 1, fd);
+      if (fread(buffer, CHUNKSIZE, 1, fd) != 1)
+      {
+        fclose(fd);
+        GUI_WaitPrompt("Error","Unable to read file");
+        SILENT = 0;
+        return 0;
+      }
       buffer += CHUNKSIZE;
       left -= CHUNKSIZE;
     }
 
     /* Read remaining bytes */
-    fread(buffer, left, 1, fd);
+    if ((left > 0) && (fread(buffer, left, 1, fd) != 1))
+    {
+      fclose(fd);
+      GUI_WaitPrompt("Error","Unable to read file");
+      SILENT = 0;
+      return 0;
+    }
   }
 
   /* Close file */

@@ -749,6 +749,7 @@ static void screen_upload(void)
     SDL_UpdateTexture(screen_tex, NULL, untiled, vwidth * 2);
     return;
   }
+  if (n > 720 * 576) return; /* larger than the conversion buffer */
   if (!screen_conv)
     screen_conv = (u32 *)malloc(720 * 576 * sizeof(u32));
   if (!screen_conv) return;
@@ -1341,6 +1342,15 @@ void gx_video_Start(void)
   {
     if (!sms_ntsc) sms_ntsc = (sms_ntsc_t *)memalign(32, sizeof(sms_ntsc_t));
     if (!md_ntsc)  md_ntsc  = (md_ntsc_t *)memalign(32, sizeof(md_ntsc_t));
+    if (!sms_ntsc || !md_ntsc)
+    {
+      /* out of memory: no NTSC filter */
+      if (sms_ntsc) free(sms_ntsc);
+      if (md_ntsc) free(md_ntsc);
+      sms_ntsc = NULL;
+      md_ntsc = NULL;
+      config.ntsc = 0;
+    }
 
     switch (config.ntsc)
     {

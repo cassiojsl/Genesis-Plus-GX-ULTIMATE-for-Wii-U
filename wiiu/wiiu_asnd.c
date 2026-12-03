@@ -129,6 +129,10 @@ static void mix(void *user, Uint8 *stream, int len)
       fifo_rd++;
     }
   }
+  else
+  {
+    fifo_rd = fifo_wr; /* stopped: drop what is queued */
+  }
 
   /* ASND voices */
   SDL_LockMutex(lock);
@@ -260,7 +264,7 @@ s32 ASND_SetVoice(s32 voice, s32 format, s32 pitch, s32 delay, void *snd, s32 si
 {
   voice_t *v;
   (void)delay;
-  if ((voice < 0) || (voice >= MAX_SND_VOICES) || (pitch < MIN_PITCH) || !snd) return SND_INVALID;
+  if ((voice < 0) || (voice >= MAX_SND_VOICES) || (pitch < MIN_PITCH) || !snd || (size_snd < 0)) return SND_INVALID;
 
   open_device();
   SDL_LockMutex(lock);
@@ -287,7 +291,8 @@ s32 ASND_AddVoice(s32 voice, void *snd, s32 size_snd)
 {
   voice_t *v;
   s32 ret = SND_OK;
-  if ((voice < 0) || (voice >= MAX_SND_VOICES)) return SND_INVALID;
+  if ((voice < 0) || (voice >= MAX_SND_VOICES) || (size_snd < 0)) return SND_INVALID;
+  if (!lock) return SND_INVALID;
   __sync_synchronize(); /* the samples of the buffer, written by another core */
   SDL_LockMutex(lock);
   v = &voices[voice];
@@ -305,6 +310,7 @@ s32 ASND_AddVoice(s32 voice, void *snd, s32 size_snd)
 s32 ASND_StopVoice(s32 voice)
 {
   if ((voice < 0) || (voice >= MAX_SND_VOICES)) return SND_INVALID;
+  if (!lock) return SND_INVALID;
   SDL_LockMutex(lock);
   voices[voice].active = 0;
   voices[voice].next = NULL;
@@ -315,40 +321,57 @@ s32 ASND_StopVoice(s32 voice)
 s32 ASND_PauseVoice(s32 voice, s32 pause)
 {
   if ((voice < 0) || (voice >= MAX_SND_VOICES)) return SND_INVALID;
+  if (!lock) return SND_INVALID;
+  SDL_LockMutex(lock);
   voices[voice].paused = pause;
+  SDL_UnlockMutex(lock);
   return SND_OK;
 }
 
 s32 ASND_StatusVoice(s32 voice)
 {
   voice_t *v;
+  s32 ret;
   if ((voice < 0) || (voice >= MAX_SND_VOICES)) return SND_INVALID;
+  if (!lock) return SND_UNUSED;
+  SDL_LockMutex(lock);
   v = &voices[voice];
-  if (!v->active) return SND_UNUSED;
-  return (v->cb && !v->next) ? SND_WAITING : SND_WORKING;
+  if (!v->active) ret = SND_UNUSED;
+  else ret = (v->cb && !v->next) ? SND_WAITING : SND_WORKING;
+  SDL_UnlockMutex(lock);
+  return ret;
 }
 
 /* voice 0 is kept for the music, as in libogc */
 s32 ASND_GetFirstUnusedVoice(void)
 {
-  int i;
+  int i, ret = SND_INVALID;
+  if (!lock) return 1;
+  SDL_LockMutex(lock);
   for (i = 1; i < MAX_SND_VOICES; i++)
-    if (!voices[i].active) return i;
-  return SND_INVALID;
+    if (!voices[i].active) { ret = i; break; }
+  SDL_UnlockMutex(lock);
+  return ret;
 }
 
 s32 ASND_ChangePitchVoice(s32 voice, s32 pitch)
 {
   if ((voice < 0) || (voice >= MAX_SND_VOICES) || (pitch < MIN_PITCH)) return SND_INVALID;
+  if (!lock) return SND_INVALID;
+  SDL_LockMutex(lock);
   voices[voice].step = (u32)(((u64)pitch << 16) / RATE);
+  SDL_UnlockMutex(lock);
   return SND_OK;
 }
 
 s32 ASND_ChangeVolumeVoice(s32 voice, s32 volume_l, s32 volume_r)
 {
   if ((voice < 0) || (voice >= MAX_SND_VOICES)) return SND_INVALID;
+  if (!lock) return SND_INVALID;
+  SDL_LockMutex(lock);
   voices[voice].vol_l = volume_l;
   voices[voice].vol_r = volume_r;
+  SDL_UnlockMutex(lock);
   return SND_OK;
 }
 
@@ -380,8 +403,7 @@ void wiiu_stream_start(void)
 
 void wiiu_stream_stop(void)
 {
-  stream_on = 0;
-  fifo_rd = fifo_wr = 0;
+  stream_on = 0; /* the mixer drops the queue itself (fifo_rd is the mixer's) */
 }
 
 u32 wiiu_stream_queued(void)

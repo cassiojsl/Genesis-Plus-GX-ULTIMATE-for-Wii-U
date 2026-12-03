@@ -692,6 +692,7 @@ static OSSemaphore jit_go, jit_done;
 static void (*volatile jit_fn)(void *);
 static void *volatile jit_arg;
 static int jit_thread_on;
+static int jit_thread_failed;
 
 static int jit_worker(int argc, void *argv)
 {
@@ -717,6 +718,12 @@ void wiiu_jit_call(void (*fn)(void *), void *arg)
     return;
   }
 
+  if (jit_thread_failed)
+  {
+    fn(arg);
+    return;
+  }
+
   if (!jit_thread_on)
   {
     switch (jit.core)
@@ -732,6 +739,9 @@ void wiiu_jit_call(void (*fn)(void *), void *arg)
                                       jit_stack + JIT_STACK, JIT_STACK, 16, affinity))
     {
       wiiu_log("JIT: no thread on core %d", jit.core);
+      if (jit_stack) MEMFreeToDefaultHeap(jit_stack);
+      jit_stack = NULL;
+      jit_thread_failed = 1; /* do not try (and allocate) again at every call */
       fn(arg);
       return;
     }
@@ -797,6 +807,11 @@ void wiiu_emu_start(int (*frame)(void))
     {
       OSResumeThread(&emu_thread_obj);
       emu_state = 1;
+    }
+    else if (emu_stack)
+    {
+      MEMFreeToDefaultHeap(emu_stack);
+      emu_stack = NULL;
     }
     wiiu_log("emulation on core %d (main thread on core %d)%s", core, main_core,
              (emu_state == 1) ? "" : ": no thread, on the main core");

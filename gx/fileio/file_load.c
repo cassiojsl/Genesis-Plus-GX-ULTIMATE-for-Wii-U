@@ -241,13 +241,15 @@ int ParseDirectory(void)
     }
 
     /* filter entries */
+    size_t namelen = strlen(entry->d_name);
+    const char *ext = (namelen >= 4) ? &entry->d_name[namelen - 4] : "";
     if ((entry->d_name[0] != '.') 
-       && strncasecmp(".wav", &entry->d_name[strlen(entry->d_name) - 4], 4) 
-       && strncasecmp(".ogg", &entry->d_name[strlen(entry->d_name) - 4], 4) 
-       && strncasecmp(".mp3", &entry->d_name[strlen(entry->d_name) - 4], 4))
+       && strncasecmp(".wav", ext, 4) 
+       && strncasecmp(".ogg", ext, 4) 
+       && strncasecmp(".mp3", ext, 4))
     {
       memset(&filelist[nbfiles], 0, sizeof (FILEENTRIES));
-      sprintf(filelist[nbfiles].filename,"%s",entry->d_name);
+      snprintf(filelist[nbfiles].filename, sizeof(filelist[nbfiles].filename), "%s", entry->d_name);
       if (entry->d_type == DT_DIR)
       {
         filelist[nbfiles].flags = 1;
@@ -282,7 +284,11 @@ int LoadFile(int selection)
   char *filepath = (deviceType == TYPE_RECENT) ? history.entries[selection].filepath : fileDir;
 
   /* full filename */
-  sprintf(filename, "%s%s", filepath, filelist[selection].filename);
+  if (snprintf(filename, sizeof(filename), "%s%s", filepath, filelist[selection].filename) >= (int)sizeof(filename))
+  {
+    GUI_WaitPrompt("Error", "File path is too long");
+    return 0;
+  }
 
   /* DVD hot swap  */
   if (!strncmp(filepath, rootdir[TYPE_DVD], strlen(rootdir[TYPE_DVD])))
@@ -315,7 +321,7 @@ int LoadFile(int selection)
     }
 
     /* game basename (for screenshot & save files) */
-    sprintf(rom_filename,"32x/%s",filelist[selection].filename);
+    snprintf(rom_filename,sizeof(rom_filename),"32x/%s",filelist[selection].filename);
     int i = strlen(rom_filename) - 1;
     while ((i > 0) && (rom_filename[i] != '.')) i--;
     if (i > 0) rom_filename[i] = 0;
@@ -379,31 +385,31 @@ int LoadFile(int selection)
       {
         /* Master System ROM file */
         filetype = 2;
-        sprintf(rom_filename,"ms/%s",filelist[selection].filename);
+        snprintf(rom_filename,sizeof(rom_filename),"ms/%s",filelist[selection].filename);
       }
       else if (romtype & SYSTEM_GG)
       {
         /* Game Gear ROM file */
         filetype = 3;
-        sprintf(rom_filename,"gg/%s",filelist[selection].filename);
+        snprintf(rom_filename,sizeof(rom_filename),"gg/%s",filelist[selection].filename);
       }
       else if (romtype == SYSTEM_SG)
       {
         /* SG-1000 ROM file */
         filetype = 4;
-        sprintf(rom_filename,"sg/%s",filelist[selection].filename);
+        snprintf(rom_filename,sizeof(rom_filename),"sg/%s",filelist[selection].filename);
       }
       else if (romtype == SYSTEM_MCD)
       {
         /* CD image file */
         filetype = 1;
-        sprintf(rom_filename,"cd/%s",filelist[selection].filename);
+        snprintf(rom_filename,sizeof(rom_filename),"cd/%s",filelist[selection].filename);
       }
       else
       {
         /* by default, Genesis ROM file */
         filetype = 0;
-        sprintf(rom_filename,"md/%s",filelist[selection].filename);
+        snprintf(rom_filename,sizeof(rom_filename),"md/%s",filelist[selection].filename);
       }
 
       /* remove file extension */
@@ -545,4 +551,4 @@ int OpenDirectory(int device, int type)
 char *GetCurrentDirectory(void)
 {
   return fileDir;
-}
+}
