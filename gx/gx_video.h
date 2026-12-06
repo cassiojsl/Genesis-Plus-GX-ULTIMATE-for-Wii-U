@@ -109,6 +109,7 @@ extern void gxSetScreen(void);
 
 /* PNG textures */
 extern gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file);
+extern gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h);
 extern void gxTextureWritePNG(gx_texture *p_texture, FILE *png_file);
 extern void gxTextureClose(gx_texture **p_texture);
 extern void gxTextureRound(gx_texture *texture, int w, int h, float r, float hole); /* disc label */
