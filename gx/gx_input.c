@@ -2127,6 +2127,7 @@ void gx_input_UpdateMenu(void)
   /* WPAD button keys */
   if (pw & (WPAD_BUTTON_2|WPAD_BUTTON_A|WPAD_CLASSIC_BUTTON_A)) pp |= PAD_BUTTON_A;
   if (pw & (WPAD_BUTTON_1|WPAD_BUTTON_B|WPAD_CLASSIC_BUTTON_B)) pp |= PAD_BUTTON_B;
+  if (pw & WPAD_CLASSIC_BUTTON_Y)                               pp |= PAD_BUTTON_Y;  /* ROM browser: change device */
   if (pw & (WPAD_BUTTON_HOME|WPAD_CLASSIC_BUTTON_HOME))         pp |= PAD_TRIGGER_Z;
   if (pw & (WPAD_BUTTON_PLUS|WPAD_CLASSIC_BUTTON_PLUS|WPAD_CLASSIC_BUTTON_FULL_L))   pp |= PAD_TRIGGER_L;
   if (pw & (WPAD_BUTTON_MINUS|WPAD_CLASSIC_BUTTON_MINUS|WPAD_CLASSIC_BUTTON_FULL_R)) pp |= PAD_TRIGGER_R;
@@ -2140,6 +2141,7 @@ void gx_input_UpdateMenu(void)
   /* WiiU GamePad button keys */
   if (pwu & WIIDRC_BUTTON_A) pp |= PAD_BUTTON_A;
   if (pwu & WIIDRC_BUTTON_B) pp |= PAD_BUTTON_B;
+  if (pwu & WIIDRC_BUTTON_Y) pp |= PAD_BUTTON_Y;  /* ROM browser: change device */
   if (pwu & WIIDRC_BUTTON_HOME) pp |= PAD_TRIGGER_Z;
   if (pwu & (WIIDRC_BUTTON_PLUS|WIIDRC_BUTTON_L|WIIDRC_BUTTON_ZL)) pp |= PAD_TRIGGER_L;
   if (pwu & (WIIDRC_BUTTON_MINUS|WIIDRC_BUTTON_R|WIIDRC_BUTTON_ZR)) pp |= PAD_TRIGGER_R;

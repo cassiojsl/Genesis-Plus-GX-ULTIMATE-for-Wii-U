@@ -44,6 +44,10 @@
 #include "file_load.h"
 #include "history.h"
 #include "cover.h"
+#ifdef HW_WUP
+#include "wiiu_bridge.h"
+#include "browsedev.h"
+#endif
 
 #define BG_COLOR_1 {0x49,0x49,0x49,0xff}
 #define BG_COLOR_2 {0x66,0x66,0x66,0xff}
@@ -134,6 +138,50 @@ static gui_image bg_filesel[16] =
 #define COVER_W 170
 #define COVER_H 234
 static int cover_on = 0;
+
+#ifdef HW_WUP
+/* the device button (Y): SD / USB1 / USB2 in the "USB" and "SD + USB" settings */
+static int device_btn = 0;
+
+static const char *place_name(int device)
+{
+  return (device == TYPE_USB) ? "USB1" : (device == TYPE_USB2) ? "USB2" : "SD";
+}
+
+/* moves the browser to the next place that can be read, then reopens the
+   last folder of the system there; returns 1 if the list changed */
+static int device_switch(int type, u32 *max)
+{
+  int cur = browse_device_get();
+  int next = cur;
+  int tries, found = 0, n;
+
+  for (tries = 0; tries < 2 && !found; tries++)
+  {
+    next = bd_next(config.l_device, next);
+    if (next == TYPE_SD) found = 1;
+    else if (next == TYPE_USB) found = wiiu_usb_mount_slot(0);
+    else if (next == TYPE_USB2) found = wiiu_usb_mount_slot(1);
+  }
+  if (!found || (next == cur))
+  {
+    GUI_WaitPrompt("Device", "No other device found");
+    return 0;
+  }
+
+  n = OpenDirectory(next, type);
+  if (n <= 0)
+  {
+    /* nothing to show there (OpenDirectory told why): stay where we were */
+    n = OpenDirectory(cur, type);
+    *max = (n > 0) ? n : 0;
+    return 0;
+  }
+  browse_device_set(next);
+  *max = n;
+  return 1;
+}
+#endif
 
 /* Screenshot area (bg_filesel[7] and [8]): the label of the cartridge, smaller
    on the 32X one */
@@ -353,6 +401,15 @@ static void selector_cb(void)
 
     yoffset += 26;
   }
+
+#ifdef HW_WUP
+  /* device button: where the list comes from */
+  if (device_btn)
+  {
+    sprintf(text, "Y: Device [%s]", place_name(browse_device_get()));
+    FONT_writeCenter(text, 18, 190, 450, 445, (GXColor)WHITE);
+  }
+#endif
 }  
   
 
@@ -379,6 +436,11 @@ int FileSelector(int type)
 #ifdef HW_RVL
   int x,y;
   gui_butn *button;
+#endif
+
+#ifdef HW_WUP
+  /* the device button is for the browsers of a system, in the settings that switch places */
+  device_btn = (type >= 0) && (type < FILETYPE_MAX) && bd_is_cycling(config.l_device);
 #endif
 
   /* Background overlay */
@@ -870,6 +932,35 @@ int FileSelector(int type)
       GUI_DeleteMenu(m);
       return -1;
     }
+
+#ifdef HW_WUP
+    /* change device (USB and SD + USB settings) */
+    else if ((p & PAD_BUTTON_Y) && device_btn && (offset_ == -1))
+    {
+      u32 max = 0;
+      string_offset = 0;
+      if (device_switch(type, &max))
+      {
+        /* new list: the last folder of this system on that device */
+        maxfiles = max;
+        selection = offset = 0;
+        old = -1;
+        {
+          /* Back button: up one directory, or exit from the root */
+          char *dir = GetCurrentDirectory();
+          int size = strlen(dir);
+          strcpy(m->helpers[0]->comment, ((size > 1) && (dir[size - 2] != ':')) ? "Previous Directory" : "Exit");
+        }
+      }
+      else if (max)
+      {
+        /* back on the same list (the folder is reloaded) */
+        maxfiles = max;
+        selection = offset = 0;
+        old = -1;
+      }
+    }
+#endif
 
     /* previous directory */
     else if (p & PAD_BUTTON_B)
