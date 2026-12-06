@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** One Wii U test build (`.wuhb`) with local game covers in the ROM browser and a browser button that switches between SD, USB1 and USB2.
+**Goal:** One Wii U test build (`.wuhb`) with local game covers in the ROM browser, a "ROM Load Device" setting with SD / USB1 / USB2 / SD + USB, and, when SD + USB is chosen, a browser button that switches the place of the list between SD, USB1 and USB2.
 
 **Architecture:** Covers: a pure helper (`gx/utils/cover.c`, host-testable) builds the cover path and fits the image in the frame; a new PNG loader reads any common PNG type; `filesel.c` draws the cover instead of the cartridge/disc label when one exists. USB: libmocha gets a second disc interface for the other USB slot, mounted as `usb2:`; on the Wii U `TYPE_USB2` aliases the unused `TYPE_DVD` slot, so `t_config` and `config.ini` do not change.
 
 **Tech Stack:** C, devkitPPC + wut + SDL2 + libfat/libmocha (`wiiu/libs`), libpng; build in Docker `devkitpro/devkitppc` (`make -f Makefile.wiiu`, about 1 minute); host tests with `gcc`.
 
-**Spec:** `docs/superpowers/specs/2026-12-06-local-covers-design.md` (covers). The SD/USB part has no separate spec; its decisions are in "Global Constraints" (the user chose a button in the browser, one place shown at a time, `SD / USB1 / USB2`).
+**Spec:** `docs/superpowers/specs/2026-12-06-local-covers-design.md` (covers). The SD/USB part has no separate spec; its decisions are in "Global Constraints" (the user's words: the browser works as it does today, one place shown at a time, no merged list; with "SD + USB" in the settings, a button inside a system's browser switches between SD, USB1 and USB2 and stays in the browser list).
 
 ## Global Constraints
 
@@ -17,6 +17,8 @@
 - Cover PNG: any size, RGB/RGBA/gray/palette, 8 or 16 bit; shown inside a portrait frame at x=387, y=140, 170x234, proportions kept, centred.
 - `t_config` layout and `CONFIG_VERSION` must not change (old config.ini files keep loading).
 - USB1 is the mount called `usb:` (first drive found, as today); USB2 is the other slot, `usb2:`. No volume-label display in this build (my call).
+- Setting "ROM Load Device" has four values: `SD`, `USB1`, `USB2`, `SD + USB`. The browser always shows ONE place's files, as today; nothing is merged. The device button works only when the setting is `SD + USB`; with another value the browser is unchanged and the button does nothing.
+- `SD + USB` is stored in the existing `config.l_device` byte as `TYPE_ALL` (= `TYPE_RECENT + 1`, Wii U only); the place the browser is currently on is a runtime variable, starting on SD.
 - Saves and settings stay on the SD card.
 - No covers or third-party art are added to the repo.
 - Nothing can be run on a Wii U here: verification is host tests, the Docker build, and the user's test on hardware.
@@ -29,7 +31,9 @@
 - Only one USB drive connected, or none: choosing USB2 says so and returns to the previous place, the browser does not stay on an unreadable device.
 - Drive unplugged or swapped between slots after the app started: opening a folder on it shows an error prompt, not a hang.
 - Switching device inside the browser while a Sega CD game's disc is shown: the next list uses the right disc/cartridge art for that system.
-- A saved config.ini with `l_device` = 2 (the old DVD value) on the Wii U: treated as USB2 without crashing when no USB2 exists (falls back to SD).
+- A saved config.ini with `l_device` = 2 (the old DVD value) on the Wii U: treated as USB2 without crashing when no USB2 exists (falls back to SD); any value above `TYPE_ALL` becomes SD.
+- Setting is `SD + USB` and no USB drive is connected: the browser opens on SD and the button says so instead of switching to an unreadable place.
+- Setting is `SD + USB`, user leaves the browser on USB2 and opens another system's browser: it opens on the place used last, with that system's remembered folder there.
 
 ---
 
@@ -96,28 +100,35 @@ Build command used by every build step: `docker run --rm -v "$PWD":/src -w /src 
 - [ ] **Step 3: Build;** expected `.wuhb` produced. Real behaviour needs the user's two drives (see Review Focus).
 - [ ] **Step 4: Commit** `git commit -am "Mount a second USB drive as usb2:"`.
 
-### Task 5: USB2 as a device (settings and file loading)
+### Task 5: USB2 and "SD + USB" as load devices
 
 **Files:**
-- Modify: `gx/fileio/file_load.h`, `gx/fileio/file_load.c` (`rootdir`, `LoadFile` ~288, `OpenDirectory` ~464), `gx/config.c` (~335-376 defaults, load ~166), `gx/gui/menu.c` (~861-945, ~1076).
+- Modify: `gx/fileio/file_load.h`, `gx/fileio/file_load.c` (`rootdir`, `LoadFile` ~288, `OpenDirectory` ~464), `gx/config.c` (~335-376 defaults, load ~166), `gx/gui/menu.c` (~861-945, ~1076, ~4255).
 
 **Interfaces:**
-- Produces: on `HW_WUP`, `#define TYPE_USB2 TYPE_DVD`; `rootdir[TYPE_USB2]` is `"usb2:/"`; the DVD code paths (`MountDVD`, the `dvd:` check in `LoadFile`) are compiled out or skipped on `HW_WUP`. `config.lastdir[..][TYPE_USB2]` default is `"usb2:/"` (like USB). The "ROM Load Device" setting cycles SD → USB1 → USB2 → SD, label `SD`, `USB1`, `USB2`; choosing a USB slot calls `wiiu_usb_mount_slot` and on failure shows `GUI_WaitPrompt("USB", "No FAT32 USB drive found")` (`"USB2 not found"` for slot 1) and goes back to the previous device. After loading config on `HW_WUP`, `l_device` values other than SD/USB/USB2 become SD, and USB2 with no drive is only checked when the browser opens.
+- Produces (Wii U only, `HW_WUP`):
+  - `#define TYPE_USB2 TYPE_DVD`, `#define TYPE_ALL (TYPE_RECENT + 1)`; `rootdir[TYPE_USB2]` is `"usb2:/"`; DVD code paths (`MountDVD`, the `dvd:` check in `LoadFile`) skipped on `HW_WUP`. `config.lastdir[..][TYPE_USB2]` and `lastdir_32x[TYPE_USB2]` default to `"usb2:/"`.
+  - `int browse_device_get(void)` returns the real place the browser opens on: `config.l_device` when it is SD/USB/USB2, else the runtime value (default `TYPE_SD`). `void browse_device_set(int device)` sets the runtime value (only SD/USB/USB2). Declared in `file_load.h`, defined in `file_load.c`.
+  - Setting "ROM Load Device" cycles `SD` → `USB1` → `USB2` → `SD + USB` → `SD`. Choosing `USB1` or `USB2` calls `wiiu_usb_mount_slot(0/1)`; on failure `GUI_WaitPrompt("USB", "No FAT32 USB drive found")` (`"USB2 not found"` for slot 1) and the previous value is restored. `SD + USB` mounts both slots, ignoring failures.
+  - `menu.c:4255` calls `OpenDirectory(browse_device_get(), filetype)` instead of `config.l_device`; the check at `menu.c:1076` uses `browse_device_get()`.
+- Config loading on `HW_WUP`: `l_device` above `TYPE_ALL` becomes `TYPE_SD`.
 
-- [ ] **Step 1: Implement** the changes above.
-- [ ] **Step 2: Build;** expected `.wuhb` produced and no `dvd`/`MountDVD` references reachable on the Wii U build (`grep` the build log for warnings).
-- [ ] **Step 3: Commit** `git commit -am "Add USB2 as a ROM load device"`.
+- [ ] **Step 1: Write the failing check** (host): `tests/device_test.c` with a stub `config` and asserts that `browse_device_get()` returns `TYPE_USB` when `l_device==TYPE_USB`, returns the value set with `browse_device_set(TYPE_USB2)` when `l_device==TYPE_ALL`, and `TYPE_SD` after `browse_device_set(TYPE_ALL)` (ignored). To keep this host-testable put the two functions in `gx/utils/browsedev.c/.h` taking `int l_device` as a parameter: `int browse_device_get(int l_device)`.
+- [ ] **Step 2: Run:** `gcc -Igx/utils tests/device_test.c gx/utils/browsedev.c -o /tmp/device_test && /tmp/device_test`; expected first FAIL (no file), then `device_test: all passed`.
+- [ ] **Step 3: Implement** the defines, the setting cycle, defaults, load-time normalisation and the two call-site changes.
+- [ ] **Step 4: Build;** expected `.wuhb` produced and no `MountDVD` reachable on the Wii U build.
+- [ ] **Step 5: Commit** `git add -A && git commit -m "Add USB2 and SD + USB as ROM load devices"`.
 
-### Task 6: Device button in the browser
+### Task 6: Device button in the browser (only with "SD + USB")
 
 **Files:**
-- Modify: `gx/gui/filesel.c` (helpers near line 94-110, main loop input at ~700-880), `gx/gui/filesel.h` if a prototype is needed.
+- Modify: `gx/gui/filesel.c` (helpers near line 94-110, main loop input at ~700-880).
 
 **Interfaces:**
-- Consumes: `OpenDirectory(int device, int type)`, `config.l_device`, `wiiu_usb_mount_slot` (Tasks 4-5).
-- Produces: pressing `PAD_BUTTON_Y` in the browser (not in the recent list and not in the System ROM browser, `type >= 0 && offset_ == -1`) switches `config.l_device` to the next available place (SD → USB1 → USB2, skipping ones that fail to mount, showing the prompt only if nothing else is available), reopens the last folder of that place for the current system (`OpenDirectory`), resets the selection, and updates a helper label `"Device: SD"` / `"USB1"` / `"USB2"` shown in the bottom bar.
+- Consumes: `OpenDirectory(int device, int type)`, `config.l_device`, `TYPE_ALL`, `browse_device_get/set` (Task 5), `wiiu_usb_mount_slot` (Task 4).
+- Produces: in `FileSelector`, when `config.l_device == TYPE_ALL && type >= 0 && offset_ == -1`, pressing `PAD_BUTTON_Y` moves to the next place (SD → USB1 → USB2 → SD), skipping places that fail to mount; if no other place can be used, prompt `"No other device found"` and stay. It then calls `browse_device_set(next)`, reopens that system's last folder there with `OpenDirectory`, resets `selection`/`offset`, `old = -1`, and updates a bottom-bar label `"Y: SD"` / `"Y: USB1"` / `"Y: USB2"` (text only, shown only in `SD + USB` mode). In all other modes nothing is shown and Y does nothing.
 
-- [ ] **Step 1: Implement** the key handler (reuse the code that the A button runs after entering a directory to refresh `maxfiles`, `selection`, `offset`, `old = -1`) and the helper label (a `gui_item` like `action_cancel`, centred at the bottom bar; no new image: use text only).
+- [ ] **Step 1: Implement** the key handler (reuse the refresh code the A button runs after entering a directory) and the label.
 - [ ] **Step 2: Build;** expected `.wuhb` produced.
 - [ ] **Step 3: Commit** `git commit -am "Add a device button to the ROM browser"`.
 
