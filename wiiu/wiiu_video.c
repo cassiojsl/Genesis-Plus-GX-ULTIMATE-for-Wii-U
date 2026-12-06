@@ -98,6 +98,7 @@
 #include "Bezel_default_png.h"
 #include "autocrop.h"
 #include "bezel.h"
+#include "cover.h"
 #include <sys/stat.h>
 #include "mplus1p_ttf.h"
 
@@ -261,6 +262,61 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
     free(buf);
     return t;
   }
+}
+
+/* game cover (file): any PNG type and size (SDL_image), up to COVER_MAX_PIXELS;
+   the size is read from the PNG header before decoding */
+gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
+{
+  long size;
+  u8 *buf;
+  SDL_RWops *rw;
+  gx_texture *t;
+  int w, h;
+
+  if (!png_file) return NULL;
+  fseek(png_file, 0, SEEK_END);
+  size = ftell(png_file);
+  fseek(png_file, 0, SEEK_SET);
+  if ((size < 33) || (size > (16 * 1024 * 1024))) return NULL;
+
+  buf = (u8 *)malloc(size);
+  if (!buf) return NULL;
+  if (fread(buf, 1, size, png_file) != (size_t)size)
+  {
+    free(buf);
+    return NULL;
+  }
+
+  /* PNG signature, then IHDR: width and height (big endian) at 16 and 20 */
+  if (memcmp(buf, "\x89PNG\r\n\x1a\n", 8))
+  {
+    free(buf);
+    return NULL;
+  }
+  w = (int)(((u32)buf[16] << 24) | (buf[17] << 16) | (buf[18] << 8) | buf[19]);
+  h = (int)(((u32)buf[20] << 24) | (buf[21] << 16) | (buf[22] << 8) | buf[23]);
+  if (!cover_size_ok(w, h))
+  {
+    free(buf);
+    return NULL;
+  }
+
+  rw = SDL_RWFromConstMem(buf, size);
+  if (!rw)
+  {
+    free(buf);
+    return NULL;
+  }
+  t = texture_from_surface(IMG_LoadPNG_RW(rw));
+  SDL_RWclose(rw);
+  free(buf);
+  if (t)
+  {
+    if (src_w) *src_w = t->width;
+    if (src_h) *src_h = t->height;
+  }
+  return t;
 }
 
 void gxTextureWritePNG(gx_texture *texture, FILE *png_file)

@@ -43,6 +43,7 @@
 #include "gui.h"
 #include "file_load.h"
 #include "history.h"
+#include "cover.h"
 
 #define BG_COLOR_1 {0x49,0x49,0x49,0xff}
 #define BG_COLOR_2 {0x66,0x66,0x66,0xff}
@@ -106,7 +107,7 @@ static gui_item action_select =
 /*****************************************************************************/
 /*  GUI Background images                                                    */
 /*****************************************************************************/
-static gui_image bg_filesel[15] =
+static gui_image bg_filesel[16] =
 {
   {NULL,Bg_layer_png,IMAGE_VISIBLE|IMAGE_REPEAT,0,0,640,480,255},
   {NULL,Bg_overlay_png,IMAGE_VISIBLE|IMAGE_REPEAT,0,0,640,480,255},
@@ -122,8 +123,17 @@ static gui_image bg_filesel[15] =
   {NULL,NULL,0,392,118,232,148,255},
   {NULL,NULL,0,414,116,184,188,255},
   {NULL,NULL,0,416,144,180,228,255},
-  {NULL,NULL,0,386,137,248,176,255}
+  {NULL,NULL,0,386,137,248,176,255},
+  {NULL,NULL,0,387,140,170,234,255}   /* game cover (covers/<system>/<game>.png), replaces the label and screenshot */
 };
+
+/* Cover frame (portrait), bg_filesel[COVER_IMG] */
+#define COVER_IMG 15
+#define COVER_X 387
+#define COVER_Y 140
+#define COVER_W 170
+#define COVER_H 234
+static int cover_on = 0;
 
 /* Screenshot area (bg_filesel[7] and [8]): the label of the cartridge, smaller
    on the 32X one */
@@ -185,6 +195,46 @@ static void set_snap_area(int type)
   bg_filesel[7].data = empty;
 }
 
+/* Cover of a game: covers/<system>/<game>.png, any PNG, shown in its own frame
+   with its proportions. The texture is padded to 4x4 tiles with transparent
+   pixels, the frame is scaled the same so the padding stays out of sight.
+   Returns 1 if a cover is shown. */
+static void cover_hide(void)
+{
+  gxTextureClose(&bg_filesel[COVER_IMG].texture);
+  bg_filesel[COVER_IMG].state &= ~IMAGE_VISIBLE;
+  cover_on = 0;
+}
+
+static int cover_show(const char *dir, const char *rom_name)
+{
+  char path[MAXPATHLEN];
+  int src_w = 0, src_h = 0, x, y, w, h;
+  FILE *f;
+  gx_texture *tex;
+
+  if (!cover_path(path, sizeof(path), DEFAULT_PATH, dir, rom_name))
+    return 0;
+
+  f = fopen(path, "rb");
+  if (!f)
+    return 0;
+  tex = gxTextureOpenCover(f, &src_w, &src_h);
+  fclose(f);
+  if (!tex)
+    return 0;
+
+  cover_fit(src_w, src_h, COVER_X, COVER_Y, COVER_W, COVER_H, &x, &y, &w, &h);
+  bg_filesel[COVER_IMG].texture = tex;
+  bg_filesel[COVER_IMG].x = x;
+  bg_filesel[COVER_IMG].y = y;
+  bg_filesel[COVER_IMG].w = (w * tex->width + src_w - 1) / src_w;
+  bg_filesel[COVER_IMG].h = (h * tex->height + src_h - 1) / src_h;
+  bg_filesel[COVER_IMG].state |= IMAGE_VISIBLE;
+  cover_on = 1;
+  return 1;
+}
+
 static const u8 *Cart_png[FILETYPE_MAX] =
 {
   Cart_md_png,
@@ -215,7 +265,7 @@ static gui_menu menu_selector =
 {
   "Game Selection",
   -1,-1,
-  0,0,15,0,
+  0,0,16,0,
   NULL,
   NULL,
   bg_filesel,
@@ -348,6 +398,9 @@ int FileSelector(int type)
     bg_filesel[9+i].state  &= ~IMAGE_VISIBLE;
   }
   set_snap_area(-1);
+  bg_filesel[COVER_IMG].texture = NULL;  /* closed with the menu */
+  bg_filesel[COVER_IMG].state &= ~IMAGE_VISIBLE;
+  cover_on = 0;
 
   /* System ROM selection */
   if (type >= FILETYPE_MAX)
@@ -550,11 +603,21 @@ int FileSelector(int type)
       gxTextureClose(&bg_filesel[8].texture);
       bg_filesel[8].state &= ~IMAGE_VISIBLE;
 
+      /* a cover hid the label and the TV noise: show them again */
+      if (cover_on)
+      {
+        cover_hide();
+        bg_filesel[7].state |= IMAGE_VISIBLE;
+        if (type >= 0) bg_filesel[9 + type].state |= IMAGE_VISIBLE;
+      }
+
       old = selection;
       string_offset = 0;
 
       if (!filelist[selection].flags)
       {
+        int ctype = type;
+
         /* recent game list -> variable game types */
         if (type < 0)
         {
@@ -581,6 +644,7 @@ int FileSelector(int type)
           sprintf(fname,"%s/snaps/%s/%s", DEFAULT_PATH, Cart_dir[type], filelist[selection].filename);
 
           /* restore recent type flag */
+          ctype = history.entries[selection].filetype;
           type = -1;
         }
         else
@@ -612,6 +676,17 @@ int FileSelector(int type)
             bg_filesel[8].state |= IMAGE_VISIBLE;
           }
           fclose(snap);
+        }
+
+        /* cover: replaces the cartridge (disc) label and the screenshot */
+        if (cover_show(Cart_dir[ctype], filelist[selection].filename))
+        {
+          int k;
+          gxTextureClose(&bg_filesel[8].texture);
+          bg_filesel[8].state &= ~IMAGE_VISIBLE;
+          bg_filesel[7].state &= ~IMAGE_VISIBLE;
+          for (k=0; k<FILETYPE_MAX; k++)
+            bg_filesel[9 + k].state &= ~IMAGE_VISIBLE;
         }
       }
     }
