@@ -234,3 +234,71 @@ const DISC_INTERFACE Mocha_usb_disc_interface = {
         Mocha_usb_writeSectors,
         Mocha_usb_clearStatus,
         Mocha_usb_shutdown};
+
+/* USB drives bound to one device node each (/dev/usb01, /dev/usb02), each with
+   its own FSA client: the caller decides which drive is which (see
+   wiiu_usb_mount_slot). Mocha_usb_disc_interface above takes the first node
+   that opens, even if the drive on it cannot be read. */
+static bool Mocha_node_open(int *fsa, int *fd, const char *path) {
+    if (*fd >= 0) {
+        return true;
+    }
+    if (*fsa < 0) {
+        *fsa = IOS_Open("/dev/fsa", IOS_OPEN_READWRITE);
+        if (*fsa >= 0 && Mocha_UnlockFSClientEx(*fsa) != MOCHA_RESULT_SUCCESS) {
+            IOS_Close(*fsa);
+            *fsa = -1;
+        }
+    }
+    if (*fsa < 0) {
+        return false;
+    }
+    if (FSAEx_RawOpenEx(*fsa, path, fd) < 0) {
+        IOS_Close(*fsa);
+        *fsa = -1;
+        *fd  = -1;
+        return false;
+    }
+    return true;
+}
+
+static bool Mocha_node_close(int *fsa, int *fd) {
+    bool was_open = (*fd >= 0);
+    if (*fd >= 0) {
+        FSAEx_RawCloseEx(*fsa, *fd);
+        *fd = -1;
+    }
+    if (*fsa >= 0) {
+        IOS_Close(*fsa);
+        *fsa = -1;
+    }
+    return was_open;
+}
+
+#define MOCHA_USB_NODE(NAME, PATH)                                                         \
+    static int NAME##_fsa = -1;                                                            \
+    static int NAME##_fd  = -1;                                                            \
+    static bool NAME##_startup(void) { return Mocha_node_open(&NAME##_fsa, &NAME##_fd, PATH); } \
+    static bool NAME##_isInserted(void) { return (NAME##_fsa >= 0) && (NAME##_fd >= 0); }  \
+    static bool NAME##_clearStatus(void) { return true; }                                  \
+    static bool NAME##_shutdown(void) { return Mocha_node_close(&NAME##_fsa, &NAME##_fd); } \
+    static bool NAME##_readSectors(uint32_t sector, uint32_t numSectors, void *buffer) {   \
+        if (!NAME##_isInserted()) return false;                                            \
+        return FSAEx_RawReadEx(NAME##_fsa, buffer, 512, numSectors, sector, NAME##_fd) >= 0; \
+    }                                                                                      \
+    static bool NAME##_writeSectors(uint32_t sector, uint32_t numSectors, const void *buffer) { \
+        if (!NAME##_isInserted()) return false;                                            \
+        return FSAEx_RawWriteEx(NAME##_fsa, buffer, 512, numSectors, sector, NAME##_fd) >= 0; \
+    }                                                                                      \
+    const DISC_INTERFACE Mocha_##NAME##_disc_interface = {                                 \
+        DEVICE_TYPE_WII_U_USB,                                                             \
+        FEATURE_MEDIUM_CANREAD | FEATURE_MEDIUM_CANWRITE | FEATURE_WII_U_USB,              \
+        NAME##_startup,                                                                    \
+        NAME##_isInserted,                                                                 \
+        NAME##_readSectors,                                                                \
+        NAME##_writeSectors,                                                               \
+        NAME##_clearStatus,                                                                \
+        NAME##_shutdown}
+
+MOCHA_USB_NODE(usb01, "/dev/usb01");
+MOCHA_USB_NODE(usb02, "/dev/usb02");

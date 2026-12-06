@@ -68,6 +68,9 @@ typedef struct DISC_INTERFACE_STRUCT DISC_INTERFACE;
 #endif
 extern const DISC_INTERFACE Mocha_sdio_disc_interface;
 extern const DISC_INTERFACE Mocha_usb_disc_interface;
+/* one drive each, bound to /dev/usb01 and /dev/usb02 (Genesis Plus GX ULTIMATE) */
+extern const DISC_INTERFACE Mocha_usb01_disc_interface;
+extern const DISC_INTERFACE Mocha_usb02_disc_interface;
 
 #ifdef __cplusplus
 }

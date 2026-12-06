@@ -464,6 +464,7 @@ void shutdown(void)
   ISO9660_Unmount("dvd:");
   fatUnmount("sd:");
   fatUnmount("usb:");
+  fatUnmount("usb2:");
 
   /* shutdown all devices */
   DI_Close();
