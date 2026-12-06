@@ -16,7 +16,8 @@
 - No cover: the browser looks exactly as today (cartridge/disc label + screenshot from `snaps/`).
 - Cover PNG: any size, RGB/RGBA/gray/palette, 8 or 16 bit; shown inside a portrait frame at x=387, y=140, 170x234, proportions kept, centred.
 - `t_config` layout and `CONFIG_VERSION` must not change (old config.ini files keep loading).
-- USB1 is the mount called `usb:` (first drive found, as today); USB2 is the other slot, `usb2:`. No volume-label display in this build (my call).
+- Only FAT12/16/32 drives work (libfat). Wii U-formatted (WFS), exFAT and NTFS drives are never mounted; they are skipped, not an error, and the other drive still works.
+- USB1 is the mount called `usb:` and is the first FAT-readable drive (node 01, else 02, as today but skipping unreadable ones); USB2 is the second FAT-readable drive, mounted as `usb2:`. No volume-label display in this build (my call).
 - Setting "ROM Load Device" cycles in this order, labels exactly: `SD` → `USB` → `SD + USB` → `USB1 only` → `USB2 only` → `SD`. The browser always shows ONE place's files, as today; nothing is merged.
   - `SD`, `USB1 only`, `USB2 only`: fixed place, the device button does nothing.
   - `USB`: the button switches the browser between USB1 and USB2 (starts on USB1).
@@ -32,6 +33,7 @@
 - Cover file is corrupt or not a PNG: the browser falls back to today's view, no crash, no leak when moving the selection quickly.
 - Huge cover (for example 4000x4000): skipped, no out-of-memory.
 - Only one USB drive connected, or none: choosing USB2 says so and returns to the previous place, the browser does not stay on an unreadable device.
+- Two drives where the first node is Wii U-formatted and the second is FAT32: USB1 is the FAT32 drive and USB2 reports not found; the app does not give up on the first node.
 - Drive unplugged or swapped between slots after the app started: opening a folder on it shows an error prompt, not a hang.
 - Switching device inside the browser while a Sega CD game's disc is shown: the next list uses the right disc/cartridge art for that system.
 - A saved config.ini with `l_device` = 2 (the old DVD value) on the Wii U: treated as USB2 without crashing when no USB2 exists (falls back to SD); any value above `TYPE_MODE_ALL` becomes SD.
@@ -87,21 +89,25 @@ Build command used by every build step: `docker run --rm -v "$PWD":/src -w /src 
 - [ ] **Step 3: Document** `covers/` folder, naming and accepted PNG types in `wiiu/README.md`.
 - [ ] **Step 4: Commit** `git commit -am "Show game covers in the ROM browser"`.
 
-### Task 4: Second USB slot (libmocha, mounts)
+### Task 4: USB slots that skip drives the app cannot read
+
+**Why:** libfat reads FAT12/16/32 only (no exFAT, NTFS, or the Wii U's own format, WFS). Today `Mocha_usb_startup` opens the first of `/dev/usb01`, `/dev/usb02` that opens as a raw device, even when that drive is a Wii U-formatted one, and `fatMount` then fails with no retry on the other node. With two drives this is a likely cause of "sometimes it reads, sometimes not".
 
 **Files:**
 - Modify: `wiiu/libs/libmocha/source/disc_interface.c`, `wiiu/libs/libmocha/include/mocha/disc_interface.h`, `wiiu/wiiu_sys.c` (~591-640), `wiiu/wiiu_bridge.h`, `gx/main.c:465-466`.
 
 **Interfaces:**
 - Produces:
-  - `extern const DISC_INTERFACE Mocha_usb2_disc_interface;` opens the `/dev/usb0N` that `Mocha_usb_disc_interface` did **not** open; its own FSA client and fd; fails (startup returns false) if there is no other slot.
-  - `int wiiu_usb_mount_slot(int slot)` (`slot` 0 = `usb:`, 1 = `usb2:`) returns 1 when mounted; slot 1 requires slot 0 mounted first (mounts it itself if needed). `int wiiu_usb_mount(void)` stays and equals `wiiu_usb_mount_slot(0)`.
-  - `wiiu_usb_unmount()` unmounts both.
+  - `extern const DISC_INTERFACE Mocha_usb01_disc_interface;` and `Mocha_usb02_disc_interface;` each bound to exactly one node (`/dev/usb01`, `/dev/usb02`) with its own FSA client and fd. `Mocha_usb_disc_interface` stays as it is.
+  - `int wiiu_usb_mount_slot(int slot)` (`slot` 0 = name `usb`, 1 = name `usb2`): the FAT-readable drives are the nodes, in order 01 then 02, whose `fatMount` succeeds; slot 0 is the first, slot 1 the second. A node that opens but does not mount (Wii U-formatted, exFAT, NTFS, no partition) is closed and skipped. Returns 1 when that slot is mounted, 0 otherwise; calling it again is safe. `int wiiu_usb_mount(void)` stays and equals `wiiu_usb_mount_slot(0)`.
+  - `int wiiu_usb_last_error(void)` returns 0 none, 1 no drive, 2 drive present but not FAT (so the prompt can say so).
+  - `wiiu_usb_unmount()` unmounts both and closes both nodes.
+- Prompt text used by Task 5 on failure: `"No FAT32 USB drive found"`; when `wiiu_usb_last_error()==2`: `"USB drive is not FAT32 (Wii U format not supported)"`.
 
-- [ ] **Step 1: Implement** the interface by copying the USB functions' structure with separate `fsaFdUsb2`/`usb2Fd` and a shared `usbSlotUsed` (set by the first interface to 1 or 2 when it opens); the second opens `/dev/usb02` if the first took `usb01`, else `/dev/usb01`.
-- [ ] **Step 2: Implement** `wiiu_usb_mount_slot` with `fatMount("usb2", &Mocha_usb2_disc_interface, 0, 32, 64)`, log lines like the existing ones (`wiiu_log`), and add `fatUnmount("usb2:")` next to `fatUnmount("usb:")` in `gx/main.c` and in `wiiu_usb_unmount`.
-- [ ] **Step 3: Build;** expected `.wuhb` produced. Real behaviour needs the user's two drives (see Review Focus).
-- [ ] **Step 4: Commit** `git commit -am "Mount a second USB drive as usb2:"`.
+- [ ] **Step 1: Implement** the two node-bound interfaces by factoring the existing USB functions to take the node path; keep `Mocha_usb_disc_interface` working for any other user.
+- [ ] **Step 2: Implement** `wiiu_usb_mount_slot` (mount names `usb` and `usb2`, same cache arguments `32, 64` as today, `wiiu_log` lines saying which node mounted or was skipped and why) and the unmount of both in `wiiu_usb_unmount` and `gx/main.c`.
+- [ ] **Step 3: Build;** expected `.wuhb` produced. Real behaviour needs the user's drives (one FAT32, one Wii U-formatted, two FAT32).
+- [ ] **Step 4: Commit** `git commit -am "Mount FAT USB drives per node, skipping unreadable ones"`.
 
 ### Task 5: USB2 and the cycling modes as load devices
 
