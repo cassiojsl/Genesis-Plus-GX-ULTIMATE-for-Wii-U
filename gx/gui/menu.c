@@ -81,6 +81,7 @@
 #include <ogc/lwp_watchdog.h>
 #ifdef HW_WUP
 #include "wiiu_bridge.h"
+#include "browsedev.h"
 #endif
 
 /* Credits */
@@ -860,9 +861,9 @@ static void prefmenu ()
 #ifdef HW_WUP
   /* Wii U: games on the SD card or a FAT32 USB drive, saves on the SD card
      (no DVD drive, no memory cards) */
-  if (config.l_device != TYPE_USB) config.l_device = TYPE_SD;
+  if (!bd_valid(config.l_device)) config.l_device = TYPE_SD;
   config.s_device = 0;
-  sprintf (items[3].text, "ROM Load Device: %s", (config.l_device == TYPE_USB) ? "USB" : "SD");
+  sprintf (items[3].text, "ROM Load Device: %s", bd_label(config.l_device));
   sprintf (items[4].text, "Saves Device: SD");
 #else
 #ifdef HW_RVL
@@ -938,10 +939,31 @@ static void prefmenu ()
 
       case 3:   /*** Default ROM device ***/
 #ifdef HW_WUP
-        config.l_device = (config.l_device == TYPE_USB) ? TYPE_SD : TYPE_USB;
-        if ((config.l_device == TYPE_USB) && !wiiu_usb_mount())
-          GUI_WaitPrompt("USB", "No FAT32 USB drive found");
-        sprintf (items[3].text, "ROM Load Device: %s", (config.l_device == TYPE_USB) ? "USB" : "SD");
+        {
+          /* SD, USB, SD + USB, USB1 only, USB2 only */
+          int old_device = config.l_device;
+          int fail = 0;
+          config.l_device = bd_next_setting(config.l_device);
+          browse_device_set(-1);
+
+          /* a fixed USB place needs its drive now; the other values start
+             on a place that is checked when the browser opens */
+          if ((config.l_device == TYPE_USB) && !wiiu_usb_mount_slot(0)) fail = 1;
+          else if ((config.l_device == TYPE_USB2) && !wiiu_usb_mount_slot(1)) fail = 2;
+          else if ((config.l_device == TYPE_MODE_USB) || (config.l_device == TYPE_MODE_ALL))
+          {
+            wiiu_usb_mount_slot(0);
+            wiiu_usb_mount_slot(1);
+          }
+          if (fail)
+          {
+            GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
+                                  (fail == 2) ? "USB2 not found" : "No FAT32 USB drive found");
+            config.l_device = old_device;
+            browse_device_set(-1);
+          }
+        }
+        sprintf (items[3].text, "ROM Load Device: %s", bd_label(config.l_device));
         break;
 #endif
 #ifdef HW_RVL
@@ -4246,7 +4268,11 @@ static int loadgamemenu ()
         filetype = (ret > 0) ? (ret - 1) : FILETYPE_32X;
 
         /* Try to open current directory */
+#ifdef HW_WUP
+        ret = OpenDirectory(browse_device_get(), filetype);
+#else
         ret = OpenDirectory(config.l_device, filetype);
+#endif
 
         if (ret)
         {

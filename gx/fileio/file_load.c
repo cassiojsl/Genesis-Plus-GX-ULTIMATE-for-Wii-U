@@ -47,6 +47,10 @@
 
 #include <errno.h>
 #include <iso9660.h>
+#ifdef HW_WUP
+#include "wiiu_bridge.h"
+#include "browsedev.h"
+#endif
 #ifdef HW_RVL
 #include <di/di.h>
 #else
@@ -57,7 +61,26 @@ char rom_filename[256];
 
 /* device root directories */
 #ifdef HW_RVL
+#ifdef HW_WUP
+static const char rootdir[TYPE_RECENT][10] = {"sd:/","usb:/","usb2:/"};
+
+/* the place of the ROM browser: -1 until the device button moves it */
+static int browse_device = -1;
+
+int browse_device_get(void)
+{
+  if (!bd_is_cycling(config.l_device) || (browse_device < 0))
+    return bd_start(config.l_device);
+  return browse_device;
+}
+
+void browse_device_set(int device)
+{
+  browse_device = device;
+}
+#else
 static const char rootdir[TYPE_RECENT][10] = {"sd:/","usb:/","dvd:/"};
+#endif
 #else
 static const char rootdir[TYPE_RECENT][10] = {"/","dvd:/"};
 #endif
@@ -285,6 +308,7 @@ int LoadFile(int selection)
   sprintf(filename, "%s%s", filepath, filelist[selection].filename);
 
   /* DVD hot swap  */
+#ifndef HW_WUP
   if (!strncmp(filepath, rootdir[TYPE_DVD], strlen(rootdir[TYPE_DVD])))
   {
     /* Check if file is still accessible */
@@ -295,6 +319,7 @@ int LoadFile(int selection)
       if (!MountDVD()) return 0;
     }
   }
+#endif
 
   /* open message box */
   GUI_MsgBoxOpen("Information", "Loading game...", 1);
@@ -460,8 +485,25 @@ int OpenDirectory(int device, int type)
   }
   else
   {
+#ifdef HW_WUP
+    /* USB drives: mounted when first needed, FAT12/16/32 only */
+    if ((device == TYPE_USB) || (device == TYPE_USB2))
+    {
+      if (!wiiu_usb_mount_slot((device == TYPE_USB2) ? 1 : 0))
+      {
+        GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
+                              (device == TYPE_USB2) ? "USB2 not found" : "No FAT32 USB drive found");
+        return 0;
+      }
+    }
+#endif
+
     /* only DVD hot swap is supported */
+#ifdef HW_WUP
+    if (0)
+#else
     if (device == TYPE_DVD)
+#endif
     {
       /* try to access root directory */
       DIR *dir = opendir(rootdir[TYPE_DVD]);
@@ -545,4 +587,4 @@ int OpenDirectory(int device, int type)
 char *GetCurrentDirectory(void)
 {
   return fileDir;
-}
+}

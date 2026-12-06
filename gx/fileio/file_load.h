@@ -51,6 +51,21 @@ typedef enum
   TYPE_RECENT
 }DEVTYPES;
 
+#ifdef HW_WUP
+/* Wii U: no DVD drive, its slot is the second USB drive ("usb2:"), so the
+   settings file keeps its layout; TYPE_MODE_* are the "USB" and "SD + USB"
+   values of the ROM Load Device setting (gx/utils/browsedev.h) */
+#define TYPE_USB2 TYPE_DVD
+#define TYPE_MODE_USB 4
+#define TYPE_MODE_ALL 5
+
+/* the place the ROM browser opens on (SD, USB or USB2): the ROM Load Device
+   setting, or where the browser button left it; browse_device_set(-1) goes
+   back to the place the setting starts on */
+extern int browse_device_get(void);
+extern void browse_device_set(int device);
+#endif
+
 /* supported file types */
 typedef enum
 {
