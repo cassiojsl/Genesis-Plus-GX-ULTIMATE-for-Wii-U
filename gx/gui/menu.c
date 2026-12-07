@@ -159,6 +159,7 @@
 #include "ctrl_nunchuk_png.h"
 #include "ctrl_wiimote_png.h"
 #include "ctrl_wiiu_png.h"
+#include "ctrl_wiiu_pro_png.h"
 #endif
 
 /* Generic images */
@@ -2971,6 +2972,26 @@ static void ctrlmenu_raz(void)
     m->buttons[7].shift[0] = 0;
 }
 
+/* the icon of the input device of a player (items_device): a Classic
+   Controller that is a Wii U Pro Controller has its own */
+static int device_icon(int player)
+{
+#ifdef HW_RVL
+  if ((config.input[player].device == 3) && (config.input[player].port >= 0) && (config.input[player].port < 4))
+  {
+    u32 exp = 255;
+    WPAD_Probe(config.input[player].port, &exp);
+    if (exp == WPAD_EXP_CLASSIC)
+    {
+      WPADData *data = WPAD_Data(config.input[player].port);
+      if (data && (data->exp.classic.type == 2))
+        return 6;
+    }
+  }
+#endif
+  return config.input[player].device + 1;
+}
+
 static void ctrlmenu(void)
 {
   /* the menu shows the controllers in use, a replacement too (the icon of
@@ -3059,7 +3080,7 @@ static void ctrlmenu(void)
 
   /* Player Configuration device items */
 #ifdef HW_RVL
-  gui_item items_device[6] =
+  gui_item items_device[7] =
   {
     {NULL,ctrl_option_off_png ,"Input\nDevice","Select Input Controller",534,244,24,24},
     {NULL,ctrl_gamecube_png   ,"Input\nDevice","Select Input Controller",530,246,36,24},
@@ -3067,6 +3088,7 @@ static void ctrlmenu(void)
     {NULL,ctrl_nunchuk_png    ,"Input\nDevice","Select Input Controller",532,242,32,32},
     {NULL,ctrl_classic_png    ,"Input\nDevice","Select Input Controller",526,242,40,32},
     {NULL,ctrl_wiiu_png       ,"Input\nDevice","Select Input Controller",526,246,40,24},
+    {NULL,ctrl_wiiu_pro_png   ,"Input\nDevice","Select Input Controller",526,244,40,28},
   };
 #else
   gui_item items_device[2] =
@@ -3102,6 +3124,7 @@ static void ctrlmenu(void)
   items_device[2].texture = gxTextureOpenPNG(items_device[2].data,0);
   items_device[3].texture = gxTextureOpenPNG(items_device[3].data,0);
   items_device[4].texture = gxTextureOpenPNG(items_device[4].data,0);
+  items_device[6].texture = gxTextureOpenPNG(items_device[6].data,0);
   if (WiiDRC_Inited())
   {
     items_device[5].texture = gxTextureOpenPNG(items_device[5].data,0);
@@ -3451,7 +3474,7 @@ static void ctrlmenu(void)
             memcpy(&m->items[10],&items[0],sizeof(gui_item));
           }
 
-          memcpy(&m->items[11],&items_device[config.input[player].device + 1],sizeof(gui_item));
+          memcpy(&m->items[11],&items_device[device_icon(player)],sizeof(gui_item));
 
           /* slide in configuration window */
           m->buttons[10].shift[2] = 10 - m->selected;
@@ -3657,7 +3680,7 @@ static void ctrlmenu(void)
 #endif
 
           /* update menu items */
-          memcpy(&m->items[11],&items_device[config.input[player].device + 1],sizeof(gui_item));
+          memcpy(&m->items[11],&items_device[device_icon(player)],sizeof(gui_item));
 
           break;
         }
@@ -3815,6 +3838,7 @@ static void ctrlmenu(void)
   gxTextureClose(&items_device[2].texture);
   gxTextureClose(&items_device[3].texture);
   gxTextureClose(&items_device[4].texture);
+  gxTextureClose(&items_device[6].texture);
   if (WiiDRC_Inited())
   {
     gxTextureClose(&items_device[5].texture);
