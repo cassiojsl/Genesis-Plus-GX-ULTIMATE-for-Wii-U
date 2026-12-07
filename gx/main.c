@@ -692,6 +692,10 @@ int main (int argc, char *argv[])
       if (LoadFile(0))
       {
         reloadrom();
+
+        /* the controller that is at hand replaces one that is not connected */
+        gx_input_FindDevices();
+
         gx_video_Start();
         gx_audio_Start();
         ConfigRequested = 0;

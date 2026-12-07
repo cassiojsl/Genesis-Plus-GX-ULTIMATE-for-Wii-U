@@ -201,8 +201,15 @@ void config_save(void)
     gamesettings_save();
     gamesettings_begin_global_save();
 
-    /* write file */
-    fwrite(&config, sizeof(config), 1, fp);
+    /* write file: the configured controllers, not the ones that replaced
+       them in this run (gx_input_FindDevices) */
+    {
+      t_input_config keep[MAX_INPUTS];
+      memcpy(keep, config.input, sizeof(keep));
+      gx_input_Unsubstitute(0);
+      fwrite(&config, sizeof(config), 1, fp);
+      memcpy(config.input, keep, sizeof(keep));
+    }
     fclose(fp);
 
     gamesettings_end_global_save();

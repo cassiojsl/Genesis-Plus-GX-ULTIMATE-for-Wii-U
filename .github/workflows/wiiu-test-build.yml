@@ -18,6 +18,7 @@ jobs:
         run: |
           gcc -Wall -Igx/utils tests/cover_test.c gx/utils/cover.c -o /tmp/cover_test && /tmp/cover_test
           gcc -Wall -Igx/utils tests/device_test.c gx/utils/browsedev.c -o /tmp/device_test && /tmp/device_test
+          gcc -Wall -Igx/utils tests/autoinput_test.c gx/utils/autoinput.c -o /tmp/autoinput_test && /tmp/autoinput_test
 
       - name: Build the .wuhb
         run: docker run --rm -v "$PWD":/src -w /src devkitpro/devkitppc make -f Makefile.wiiu -j"$(nproc)"

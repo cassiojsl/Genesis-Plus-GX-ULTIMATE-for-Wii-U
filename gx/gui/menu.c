@@ -2963,6 +2963,10 @@ static void ctrlmenu_raz(void)
 
 static void ctrlmenu(void)
 {
+  /* the menu shows and changes the configured controllers, not the ones that
+     replaced them for this run */
+  gx_input_Unsubstitute(1);
+
   int old_player = -1;
   int i = 0;
   int update = 0;

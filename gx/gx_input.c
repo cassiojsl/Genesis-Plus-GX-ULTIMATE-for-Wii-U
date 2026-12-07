@@ -55,6 +55,7 @@
 #ifdef HW_RVL
 /* USB Xbox 360 / XInput controllers merged into the GameCube pad calls */
 #include "usbpad_shim.h"
+#include "autoinput.h"
 #ifdef HW_WUP
 #include "wiiu_bridge.h"
 #endif
@@ -1458,87 +1459,178 @@ void gx_input_Init(void)
 #endif
 }
 
+/* A controller that is not connected is replaced by one that is (see
+   gx_input_FindDevices). The change is only for this run: the configured
+   controller of each replaced player is kept here, comes back when it is
+   connected again, and is the one saved in config.ini. */
+static t_input_config sub_orig[MAX_INPUTS];
+static u8 sub_active[MAX_INPUTS];
+
+/* gives the configured controllers back to the players that had one replaced;
+   forget: they are not replaced any more (the Controllers menu changes them) */
+void gx_input_Unsubstitute(int forget)
+{
+  int i;
+  for (i=0; i<MAX_INPUTS; i++)
+  {
+    if (sub_active[i])
+    {
+      config.input[i].device = sub_orig[i].device;
+      config.input[i].port   = sub_orig[i].port;
+      if (forget) sub_active[i] = 0;
+    }
+  }
+}
+
+/* is this controller connected? pad is the result of PAD_ScanPads */
+static int input_connected(int device, int port, u32 pad)
+{
+  switch (device)
+  {
+    case 0: /* Gamecube Controller */
+      return (port >= 0) && (port < 4) && (pad & (1 << port));
+
+#ifdef HW_RVL
+    case 1:  /* Wiimote */
+    {
+      u32 wpad = 255;
+      if ((port < 0) || (port > 3)) return 0;
+      WPAD_Probe(port, &wpad);
+
+      /* make sure this is not a Wii U Pro Controller */
+      if (wpad == WPAD_EXP_CLASSIC)
+      {
+        WPADData *data = WPAD_Data(port);
+        return (data->exp.classic.type != 2);
+      }
+      return (wpad != 255);
+    }
+
+    case 2: /* Expansion Controller */
+    case 3:
+    {
+      u32 wpad = 255;
+      if ((port < 0) || (port > 3)) return 0;
+      WPAD_Probe(port, &wpad);
+      return (wpad == (u32)(device - 1));
+    }
+
+    case 4: /* WiiU GamePad Controller */
+      return (WiiDRC_Inited() && WiiDRC_Connected());
+#endif
+
+    default:
+      return 0;
+  }
+}
+
+/* the connected controllers, in order of preference: the GamePad, the Wii
+   controllers, the Gamecube pads (as the default settings) */
+static int input_candidates(ai_dev *c, int max, u32 pad)
+{
+  int n = 0;
+  int i;
+
+#ifdef HW_RVL
+  if ((n < max) && WiiDRC_Inited() && WiiDRC_Connected())
+  {
+    c[n].device = 4;
+    c[n].port = 0;
+    n++;
+  }
+
+  for (i=0; i<4; i++)
+  {
+    u32 exp = 255;
+    WPAD_Probe(i, &exp);
+    if ((exp != 255) && (n < max))
+    {
+      c[n].device = (exp == WPAD_EXP_CLASSIC) ? 3 : (exp == WPAD_EXP_NUNCHUK) ? 2 : 1;
+      c[n].port = i;
+      n++;
+    }
+  }
+#endif
+
+  for (i=0; i<4; i++)
+  {
+    if ((pad & (1 << i)) && (n < max))
+    {
+      c[n].device = 0;
+      c[n].port = i;
+      n++;
+    }
+  }
+  return n;
+}
+
+/* returns the number of players with a connected controller. A player whose
+   configured controller is not connected gets one that is connected and that
+   no other player uses (the player 1 also when none is configured), so the
+   game starts with whatever controller is at hand */
 int gx_input_FindDevices(void)
 {
   int i;
-#ifdef HW_RVL
-  u32 wpad;
-#endif
   int found = 0;
   int player = 0;
+  int nused = 0;
+  int nmiss = 0;
+  int missing[MAX_DEVICES];
+  ai_dev used[MAX_DEVICES];
+  ai_dev cands[16];
+  ai_dev pick;
+
+  /* back to the configured controllers, they are checked again */
+  gx_input_Unsubstitute(1);
 
   VIDEO_WaitVSync();
   u32 pad = PAD_ScanPads();
 
+  /* the connected ones */
   for (i=0; i<MAX_DEVICES; i++)
   {
     /* check emulated peripheral */
     if (input.dev[i] != NO_DEVICE)
     {
-      /* test input device */
-      switch (config.input[player].device)
+      if (input_connected(config.input[player].device, config.input[player].port, pad))
       {
-        case 0: /* Gamecube Controller */
-        {
-          if (pad & (1 << config.input[player].port))
-          {
-            found++;
-          }
-          break;
-        }
-
- #ifdef HW_RVL
-        case 1:  /* Wiimote */
-        {
-          wpad = 255;
-          WPAD_Probe(config.input[player].port, &wpad);
-
-          /* make sure this is not a Wii U Pro Controller */
-          if (wpad == WPAD_EXP_CLASSIC)
-          {
-            WPADData *data = WPAD_Data(config.input[player].port);
-            if (data->exp.classic.type != 2)
-            {
-              found++;
-            }
-          }
-          else if (wpad != 255)
-          {
-            found++;
-          }
-          break;
-        }
-
-        case 2: /* Expansion Controller */
-        case 3:
-        {
-          wpad = 255;
-          WPAD_Probe(config.input[player].port, &wpad);
-          if (wpad == (config.input[player].device - 1))
-          {
-            found++;
-          }
-          break;
-        }
-
-        case 4: /* WiiU GamePad Controller */
-        {
-          if (WiiDRC_Inited() && WiiDRC_Connected())
-          {
-            found++;
-          }
-          break;
-        }
- #endif
-
-        default:
-        {
-          break;
-        }
+        used[nused].device = config.input[player].device;
+        used[nused].port   = config.input[player].port;
+        nused++;
+        found++;
+      }
+      else if (nmiss < MAX_DEVICES)
+      {
+        missing[nmiss++] = player;
       }
 
       /* next configured player */
       player ++;
+    }
+  }
+
+  /* the others: a controller that is connected and not used */
+  if (nmiss)
+  {
+    int ncand = input_candidates(cands, 16, pad);
+    for (i=0; i<nmiss; i++)
+    {
+      int p = missing[i];
+
+      /* a player without any controller stays without, but the player 1 */
+      if ((config.input[p].device < 0) && (p != 0))
+        continue;
+
+      if (ai_pick(cands, ncand, used, nused, &pick))
+      {
+        sub_orig[p].device = config.input[p].device;
+        sub_orig[p].port   = config.input[p].port;
+        sub_active[p] = 1;
+        config.input[p].device = pick.device;
+        config.input[p].port   = pick.port;
+        used[nused++] = pick;
+        found++;
+      }
     }
   }
 
