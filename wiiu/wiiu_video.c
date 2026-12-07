@@ -100,6 +100,11 @@
 #include "bezel.h"
 #include "cover.h"
 #include <sys/stat.h>
+#include <coreinit/thread.h>
+#include <coreinit/core.h>
+#include <coreinit/semaphore.h>
+#include <coreinit/mutex.h>
+#include <coreinit/memdefaultheap.h>
 #include "mplus1p_ttf.h"
 
 #define SCREEN_W 1280
@@ -326,14 +331,15 @@ static SDL_Surface *surface_fit_down(SDL_Surface *s, int max_w, int max_h)
   return dst;
 }
 
-/* game cover (file): a PNG or a JPEG of any type and size (SDL_image), up to
-   COVER_MAX_PIXELS; the size is read from the header before decoding */
-gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
+/* a cover file (PNG or JPEG, SDL_image) of any type and size up to
+   COVER_MAX_PIXELS, as an RGBA surface scaled down to COVER_TEX_W x COVER_TEX_H
+   at most; the size is read from the header before decoding */
+static SDL_Surface *cover_decode_file(FILE *png_file)
 {
   long size;
   u8 *buf;
   SDL_RWops *rw;
-  gx_texture *t;
+  SDL_Surface *s, *rgba;
   int w, h, is_jpeg;
 
   if (!png_file) return NULL;
@@ -378,63 +384,247 @@ gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
     free(buf);
     return NULL;
   }
-  /* kept at COVER_TEX_W x COVER_TEX_H at most, so the texture stays small */
-  t = texture_from_surface(surface_fit_down(is_jpeg ? IMG_LoadJPG_RW(rw) : IMG_LoadPNG_RW(rw), COVER_TEX_W, COVER_TEX_H));
+  s = surface_fit_down(is_jpeg ? IMG_LoadJPG_RW(rw) : IMG_LoadPNG_RW(rw), COVER_TEX_W, COVER_TEX_H);
   SDL_RWclose(rw);
   free(buf);
-  if (t)
-  {
-    if (src_w) *src_w = t->width;
-    if (src_h) *src_h = t->height;
-  }
-  return t;
+  if (!s) return NULL;
+  if (s->format->format == SDL_PIXELFORMAT_RGBA32) return s;
+  rgba = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGBA32, 0);
+  SDL_FreeSurface(s);
+  return rgba;
 }
 
-/* cache of a decoded cover: "GXCV", size and time of the cover file, width,
-   height (u32 each, native order), then RGBA rows. Opening it skips decoding. */
-gx_texture *gxTextureOpenCoverCache(FILE *f, u32 src_size, u32 src_mtime, int *w, int *h)
+/* game cover (file) as a texture; src_w and src_h are its size */
+gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
+{
+  SDL_Surface *s = cover_decode_file(png_file);
+  int w, h;
+
+  if (!s) return NULL;
+  w = s->w;
+  h = s->h;
+  {
+    gx_texture *t = texture_from_surface(s);
+    if (t)
+    {
+      if (src_w) *src_w = w;
+      if (src_h) *src_h = h;
+    }
+    return t;
+  }
+}
+
+/* Cover loading in a thread, so that the browser does not stop while a cover
+   is decoded: the latest request is the one loaded, and its surface is turned
+   into a texture by gxCoverPoll in the thread of the menu. */
+
+/* cache of a decoded cover (covers/.cache/<system>/<game>.cvc): "GXCV", size
+   and time of the cover file, width, height (u32 each), then RGBA rows */
+static SDL_Surface *cover_cache_read(const char *path, u32 src_size, u32 src_mtime)
 {
   u32 hdr[5];
   SDL_Surface *s;
+  FILE *f = fopen(path, "rb");
   int y;
 
-  if (!f || (fread(hdr, 4, 5, f) != 5)) return NULL;
-  if (memcmp(&hdr[0], "GXCV", 4) || (hdr[1] != src_size) || (hdr[2] != src_mtime)) return NULL;
-  if ((hdr[3] == 0) || (hdr[4] == 0) || (hdr[3] > COVER_TEX_W) || (hdr[4] > COVER_TEX_H)) return NULL;
-
+  if (!f) return NULL;
+  if ((fread(hdr, 4, 5, f) != 5) || memcmp(&hdr[0], "GXCV", 4) || (hdr[1] != src_size) || (hdr[2] != src_mtime) ||
+      (hdr[3] == 0) || (hdr[4] == 0) || (hdr[3] > COVER_TEX_W) || (hdr[4] > COVER_TEX_H))
+  {
+    fclose(f);
+    return NULL;
+  }
   s = SDL_CreateRGBSurfaceWithFormat(0, (int)hdr[3], (int)hdr[4], 32, SDL_PIXELFORMAT_RGBA32);
-  if (!s) return NULL;
-  for (y = 0; y < s->h; y++)
+  for (y = 0; s && (y < s->h); y++)
   {
     if (fread((u8 *)s->pixels + y * s->pitch, 4, s->w, f) != (size_t)s->w)
     {
       SDL_FreeSurface(s);
-      return NULL;
+      s = NULL;
     }
   }
-  if (w) *w = (int)hdr[3];
-  if (h) *h = (int)hdr[4];
-  return texture_from_surface(s);
+  fclose(f);
+  return s;
 }
 
-int gxTextureSaveCoverCache(gx_texture *texture, FILE *f, u32 src_size, u32 src_mtime)
+static void cover_cache_write(const char *dir, const char *path, SDL_Surface *s, u32 src_size, u32 src_mtime)
 {
+  char sub[MAXPATHLEN];
   u32 hdr[5];
-  SDL_Surface *s;
-  int y;
+  FILE *f;
+  int y, ok = 1;
 
-  if (!texture || !f) return 0;
-  s = ((wiiu_tex *)texture->data)->surf;
-  if (!s) return 0;
+  snprintf(sub, sizeof(sub), "%s/covers/.cache", DEFAULT_PATH);
+  mkdir(sub, S_IRWXU);
+  snprintf(sub, sizeof(sub), "%s/covers/.cache/%s", DEFAULT_PATH, dir);
+  mkdir(sub, S_IRWXU);
+  f = fopen(path, "wb");
+  if (!f) return;
   memcpy(&hdr[0], "GXCV", 4);
   hdr[1] = src_size;
   hdr[2] = src_mtime;
   hdr[3] = (u32)s->w;
   hdr[4] = (u32)s->h;
-  if (fwrite(hdr, 4, 5, f) != 5) return 0;
-  for (y = 0; y < s->h; y++)
-    if (fwrite((u8 *)s->pixels + y * s->pitch, 4, s->w, f) != (size_t)s->w) return 0;
-  return 1;
+  if (fwrite(hdr, 4, 5, f) != 5) ok = 0;
+  for (y = 0; ok && (y < s->h); y++)
+    if (fwrite((u8 *)s->pixels + y * s->pitch, 4, s->w, f) != (size_t)s->w) ok = 0;
+  fclose(f);
+  if (!ok) remove(path);
+}
+
+/* covers/<system>/<game>.png, .jpg or .jpeg */
+static const char *const cover_ext[3] = {"png", "jpg", "jpeg"};
+
+int gxCoverExists(const char *dir, const char *rom_name)
+{
+  char path[MAXPATHLEN];
+  struct stat st;
+  int i;
+
+  for (i = 0; i < 3; i++)
+    if (cover_path_ext(path, sizeof(path), DEFAULT_PATH, dir, rom_name, cover_ext[i]) && !stat(path, &st))
+      return 1;
+  return 0;
+}
+
+/* the surface of a cover: from the cache, or decoded (and cached) */
+static SDL_Surface *cover_load(const char *dir, const char *rom_name)
+{
+  char path[MAXPATHLEN], cache[MAXPATHLEN];
+  struct stat st;
+  SDL_Surface *s = NULL;
+  FILE *f = NULL;
+  int i;
+
+  for (i = 0; !f && (i < 3); i++)
+  {
+    if (!cover_path_ext(path, sizeof(path), DEFAULT_PATH, dir, rom_name, cover_ext[i])) return NULL;
+    f = fopen(path, "rb");
+  }
+  if (!f) return NULL;
+  cache[0] = 0;
+  if (!fstat(fileno(f), &st) && cover_cache_path(cache, sizeof(cache), DEFAULT_PATH, dir, rom_name))
+    s = cover_cache_read(cache, (u32)st.st_size, (u32)st.st_mtime);
+  if (!s)
+  {
+    s = cover_decode_file(f);
+    if (s && cache[0])
+      cover_cache_write(dir, cache, s, (u32)st.st_size, (u32)st.st_mtime);
+  }
+  fclose(f);
+  return s;
+}
+
+static OSThread cover_thread_obj __attribute__((aligned(16)));
+static uint8_t *cover_stack;
+static OSSemaphore cover_go;
+static OSMutex cover_mtx;
+static int cover_state;                  /* 0 not made, 1 thread running, -1 no thread */
+#define COVER_STACK (512 * 1024)
+
+static int cover_req_id, cover_req_pending;
+static char cover_req_dir[8], cover_req_rom[MAXPATHLEN];
+static int cover_res_id, cover_res_ready;
+static SDL_Surface *cover_res_surf;
+
+static void cover_work(void)
+{
+  int id;
+  char dir[8], rom[MAXPATHLEN];
+  SDL_Surface *s;
+
+  OSLockMutex(&cover_mtx);
+  if (!cover_req_pending)
+  {
+    OSUnlockMutex(&cover_mtx);
+    return;
+  }
+  cover_req_pending = 0;
+  id = cover_req_id;
+  memcpy(dir, cover_req_dir, sizeof(dir));
+  memcpy(rom, cover_req_rom, sizeof(rom));
+  OSUnlockMutex(&cover_mtx);
+
+  s = cover_load(dir, rom);
+
+  OSLockMutex(&cover_mtx);
+  if (cover_res_surf) SDL_FreeSurface(cover_res_surf);
+  cover_res_surf = s;
+  cover_res_id = id;
+  cover_res_ready = 1;
+  OSUnlockMutex(&cover_mtx);
+}
+
+static int cover_thread_main(int argc, void *argv)
+{
+  (void)argc; (void)argv;
+  for (;;)
+  {
+    OSWaitSemaphore(&cover_go);
+    cover_work();
+  }
+  return 0;
+}
+
+void gxCoverRequest(int id, const char *dir, const char *rom_name)
+{
+  if (cover_state == 0)
+  {
+    int main_core = (int)OSGetCoreId(), core = (main_core == 2) ? 1 : 2;
+    OSThreadAttributes affinity = (core == 1) ? OS_THREAD_ATTRIB_AFFINITY_CPU1 : OS_THREAD_ATTRIB_AFFINITY_CPU2;
+
+    cover_state = -1;
+    OSInitMutex(&cover_mtx);
+    OSInitSemaphore(&cover_go, 0);
+    cover_stack = (uint8_t *)MEMAllocFromDefaultHeapEx(COVER_STACK, 16);
+    if (cover_stack && OSCreateThread(&cover_thread_obj, cover_thread_main, 0, NULL,
+                                      cover_stack + COVER_STACK, COVER_STACK, 18, affinity))
+    {
+      OSResumeThread(&cover_thread_obj);
+      cover_state = 1;
+    }
+    wiiu_log("covers: %s", (cover_state == 1) ? "loaded in a thread" : "no thread, loaded in the menu");
+  }
+
+  OSLockMutex(&cover_mtx);
+  cover_req_id = id;
+  cover_req_pending = 1;
+  snprintf(cover_req_dir, sizeof(cover_req_dir), "%s", dir);
+  snprintf(cover_req_rom, sizeof(cover_req_rom), "%s", rom_name);
+  OSUnlockMutex(&cover_mtx);
+
+  if (cover_state == 1)
+    OSSignalSemaphore(&cover_go);
+  else
+    cover_work();
+}
+
+/* 0: nothing new, 1: *tex is the cover of request *id, 2: request *id has no
+   usable cover */
+int gxCoverPoll(int *id, gx_texture **tex, int *w, int *h)
+{
+  SDL_Surface *s;
+  int rid;
+
+  if (cover_state == 0) return 0;
+  OSLockMutex(&cover_mtx);
+  if (!cover_res_ready)
+  {
+    OSUnlockMutex(&cover_mtx);
+    return 0;
+  }
+  cover_res_ready = 0;
+  s = cover_res_surf;
+  cover_res_surf = NULL;
+  rid = cover_res_id;
+  OSUnlockMutex(&cover_mtx);
+
+  *id = rid;
+  if (!s) return 2;
+  *w = s->w;
+  *h = s->h;
+  *tex = texture_from_surface(s);
+  return (*tex) ? 1 : 2;
 }
 
 void gxTextureWritePNG(gx_texture *texture, FILE *png_file)

@@ -111,8 +111,9 @@ extern void gxSetScreen(void);
 extern gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file);
 extern gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h);
 #ifdef HW_WUP
-extern gx_texture *gxTextureOpenCoverCache(FILE *f, u32 src_size, u32 src_mtime, int *w, int *h);
-extern int gxTextureSaveCoverCache(gx_texture *p_texture, FILE *f, u32 src_size, u32 src_mtime);
+extern int gxCoverExists(const char *dir, const char *rom_name);
+extern void gxCoverRequest(int id, const char *dir, const char *rom_name);
+extern int gxCoverPoll(int *id, gx_texture **tex, int *w, int *h);
 #endif
 extern void gxTextureWritePNG(gx_texture *p_texture, FILE *png_file);
 extern void gxTextureClose(gx_texture **p_texture);
