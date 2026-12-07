@@ -264,6 +264,68 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
   }
 }
 
+/* a surface scaled down to fit in max_w x max_h (area average, keeps the
+   proportions); the surface itself if it is already smaller. Frees s. */
+static SDL_Surface *surface_fit_down(SDL_Surface *s, int max_w, int max_h)
+{
+  SDL_Surface *src, *dst;
+  int nw, nh, x, y;
+
+  if (!s) return NULL;
+  if ((s->w <= max_w) && (s->h <= max_h)) return s;
+
+  src = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGBA32, 0);
+  SDL_FreeSurface(s);
+  if (!src) return NULL;
+
+  if ((long)src->w * max_h >= (long)max_w * src->h)
+  {
+    nw = max_w;
+    nh = (int)(((long)max_w * src->h) / src->w);
+  }
+  else
+  {
+    nh = max_h;
+    nw = (int)(((long)max_h * src->w) / src->h);
+  }
+  if (nw < 1) nw = 1;
+  if (nh < 1) nh = 1;
+
+  dst = SDL_CreateRGBSurfaceWithFormat(0, nw, nh, 32, SDL_PIXELFORMAT_RGBA32);
+  if (!dst)
+  {
+    SDL_FreeSurface(src);
+    return NULL;
+  }
+
+  for (y = 0; y < nh; y++)
+  {
+    int y0 = (int)((long)y * src->h / nh);
+    int y1 = (int)((long)(y + 1) * src->h / nh);
+    if (y1 <= y0) y1 = y0 + 1;
+    for (x = 0; x < nw; x++)
+    {
+      int x0 = (int)((long)x * src->w / nw);
+      int x1 = (int)((long)(x + 1) * src->w / nw);
+      unsigned long sum[4] = {0, 0, 0, 0};
+      int n = 0, sx, sy, c;
+      if (x1 <= x0) x1 = x0 + 1;
+      for (sy = y0; sy < y1; sy++)
+      {
+        const u8 *p = (const u8 *)src->pixels + sy * src->pitch + x0 * 4;
+        for (sx = x0; sx < x1; sx++, p += 4, n++)
+          for (c = 0; c < 4; c++) sum[c] += p[c];
+      }
+      {
+        u8 *q = (u8 *)dst->pixels + y * dst->pitch + x * 4;
+        for (c = 0; c < 4; c++) q[c] = (u8)(sum[c] / n);
+      }
+    }
+  }
+  SDL_FreeSurface(src);
+  return dst;
+}
+
 /* game cover (file): a PNG or a JPEG of any type and size (SDL_image), up to
    COVER_MAX_PIXELS; the size is read from the header before decoding */
 gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
@@ -316,7 +378,8 @@ gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
     free(buf);
     return NULL;
   }
-  t = texture_from_surface(is_jpeg ? IMG_LoadJPG_RW(rw) : IMG_LoadPNG_RW(rw));
+  /* the frame is 170x234: kept at twice that, so the texture stays small */
+  t = texture_from_surface(surface_fit_down(is_jpeg ? IMG_LoadJPG_RW(rw) : IMG_LoadPNG_RW(rw), 340, 468));
   SDL_RWclose(rw);
   free(buf);
   if (t)

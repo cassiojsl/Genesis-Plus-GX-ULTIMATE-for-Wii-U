@@ -33,8 +33,8 @@ int main(void)
   cover_fit(0, 0, 5, 6, 170, 234, &x, &y, &w, &h);
   assert(x == 5 && y == 6 && w == 170 && h == 234);
 
-  assert(cover_size_ok(1024, 1024) == 1);
-  assert(cover_size_ok(1025, 1024) == 0);
+  assert(cover_size_ok(2048, 2048) == 1);
+  assert(cover_size_ok(4000, 3000) == 0);
   assert(cover_size_ok(0, 5) == 0);
 
   printf("cover_test: all passed\n");

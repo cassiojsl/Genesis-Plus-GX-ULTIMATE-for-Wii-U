@@ -9,7 +9,7 @@
 #include <stddef.h>
 
 /* covers bigger than this (pixels) are not loaded */
-#define COVER_MAX_PIXELS (1024 * 1024)
+#define COVER_MAX_PIXELS (8 * 1024 * 1024)
 
 /* "<base>/covers/<dir>/<rom_name without its last extension>.png";
    returns 1, or 0 if it does not fit in size bytes */
