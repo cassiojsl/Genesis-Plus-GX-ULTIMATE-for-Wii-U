@@ -1,11 +1,11 @@
 name: Wii U test build
 
 # A .wuhb for testing, built in the devkitPro Docker image (Makefile.wiiu).
-# Runs on every push to a claude/** branch, or by hand (Actions > Run workflow);
+# Runs on every push to a feature/** branch, or by hand (Actions > Run workflow);
 # the file is in the "Artifacts" of the run.
 on:
   push:
-    branches: ['claude/**']
+    branches: ['feature/**']
   workflow_dispatch:
 
 jobs:

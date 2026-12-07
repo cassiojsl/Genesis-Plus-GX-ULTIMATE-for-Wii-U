@@ -570,6 +570,21 @@ int main (int argc, char *argv[])
     else mkdir(pathname,S_IRWXU);
 
     /* default Snapshot files directories */ 
+    sprintf (pathname, "%s/covers",DEFAULT_PATH);
+    dir = opendir(pathname);
+    if (dir) closedir(dir);
+    else mkdir(pathname,S_IRWXU);
+    {
+      static const char *const cover_dirs[] = {"md","cd","ms","gg","sg","32x"};
+      int c;
+      for (c = 0; c < 6; c++)
+      {
+        sprintf (pathname, "%s/covers/%s",DEFAULT_PATH,cover_dirs[c]);
+        dir = opendir(pathname);
+        if (dir) closedir(dir);
+        else mkdir(pathname,S_IRWXU);
+      }
+    }
     sprintf (pathname, "%s/snaps",DEFAULT_PATH);
     dir = opendir(pathname);
     if (dir) closedir(dir);

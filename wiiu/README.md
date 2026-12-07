@@ -17,7 +17,7 @@ This is a **native Wii U port** (not vWii) of Genesis Plus GX ULTIMATE: a Wii U 
 | `wiiu/apps/genplusultimate/saves/` | Battery saves, save states and their pictures |
 | `wiiu/apps/genplusultimate/cheats/` | Cheat files |
 | `wiiu/apps/genplusultimate/snaps/` | Screenshots (Shot button) |
-| `wiiu/apps/genplusultimate/covers/<system>/` | Game covers shown in the file browser: `<system>` is `md`, `cd`, `ms`, `gg`, `sg` or `32x`, and the file has the name of the game without its extension, as a PNG (`covers/md/Sonic The Hedgehog (W) (REV00) [!].png`). Any PNG type and size up to 1 megapixel; the cover keeps its proportions. A game without a cover shows its screenshot as before |
+| `wiiu/apps/genplusultimate/covers/<system>/` | Game covers shown in the file browser: `<system>` is `md`, `cd`, `ms`, `gg`, `sg` or `32x`, and the file has the name of the game without its extension, as a PNG or a JPEG (`covers/md/Sonic The Hedgehog (W) (REV00) [!].png`, `.jpg` or `.jpeg`). Any type and size up to 1 megapixel; the folders are created at startup; the cover keeps its proportions. A game without a cover shows its screenshot as before |
 | `wiiu/apps/genplusultimate/bezels/` | PNG bezels |
 | `wiiu/apps/genplusultimate/music/` | OGG music for the menu |
 | `wiiu/apps/genplusultimate/config.ini` | Settings |

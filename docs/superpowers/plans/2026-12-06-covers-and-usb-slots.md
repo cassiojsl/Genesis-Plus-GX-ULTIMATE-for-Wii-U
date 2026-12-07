@@ -154,4 +154,4 @@ Build command used by every build step: `docker run --rm -v "$PWD":/src -w /src 
 
 - [ ] **Step 1:** run the Task 1 host test again and the Docker build from a clean copy; expected: test passes, `genplus_wiiu.wuhb` produced.
 - [ ] **Step 2:** copy the `.wuhb` to the working directory's `build-out/` (add to `.gitignore` if needed) and give the user the path plus a checklist: covers in `covers/md/`, a 24-bit PNG, a game without cover, USB1/USB2 button, Sega CD folder.
-- [ ] **Step 3: Push** the branch `claude/auto-controller-detection-vc2dd7`.
+- [ ] **Step 3: Push** the branch `feature/controller-usb-covers`.

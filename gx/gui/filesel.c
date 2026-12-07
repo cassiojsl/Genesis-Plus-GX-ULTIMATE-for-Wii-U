@@ -47,6 +47,7 @@
 #ifdef HW_WUP
 #include "wiiu_bridge.h"
 #include "browsedev.h"
+#include "Key_Y_wii_png.h"
 #endif
 
 #define BG_COLOR_1 {0x49,0x49,0x49,0xff}
@@ -142,6 +143,7 @@ static int cover_on = 0;
 #ifdef HW_WUP
 /* the device button (Y): SD / USB, only in the "SD + USB" setting */
 static int device_btn = 0;
+static gx_texture *key_y = NULL;  /* the Y icon, same style as the B and A ones */
 
 static const char *place_name(int device)
 {
@@ -238,7 +240,7 @@ static void set_snap_area(int type)
   bg_filesel[7].data = empty;
 }
 
-/* Cover of a game: covers/<system>/<game>.png, any PNG, shown in its own frame
+/* Cover of a game: covers/<system>/<game>.png (or .jpg, .jpeg), shown in its own frame
    with its proportions. The texture is padded to 4x4 tiles with transparent
    pixels, the frame is scaled the same so the padding stays out of sight.
    Returns 1 if a cover is shown. */
@@ -249,17 +251,24 @@ static void cover_hide(void)
   cover_on = 0;
 }
 
+static const char *cover_ext[3] = {"png", "jpg", "jpeg"};
+
 static int cover_show(const char *dir, const char *rom_name)
 {
   char path[MAXPATHLEN];
+  int i;
   int src_w = 0, src_h = 0, x, y, w, h;
   FILE *f;
   gx_texture *tex;
 
-  if (!cover_path(path, sizeof(path), DEFAULT_PATH, dir, rom_name))
-    return 0;
-
-  f = fopen(path, "rb");
+  /* .png first, then .jpg and .jpeg */
+  f = NULL;
+  for (i = 0; !f && (i < 3); i++)
+  {
+    if (!cover_path_ext(path, sizeof(path), DEFAULT_PATH, dir, rom_name, cover_ext[i]))
+      return 0;
+    f = fopen(path, "rb");
+  }
   if (!f)
     return 0;
   tex = gxTextureOpenCover(f, &src_w, &src_h);
@@ -401,8 +410,12 @@ static void selector_cb(void)
   /* device button: where the list comes from */
   if (device_btn)
   {
-    sprintf(text, "Y: Device [%s]", place_name(browse_device_get()));
-    FONT_writeCenter(text, 18, 190, 450, 445, (GXColor)WHITE);
+    if (!key_y)
+      key_y = gxTextureOpenPNG(Key_Y_wii_png, 0);
+    if (key_y)
+      gxDrawTexture(key_y, 250, 422, 28, 28, 255);
+    sprintf(text, "Device [%s]", place_name(browse_device_get()));
+    FONT_write(text, 16, 284, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
   }
 #endif
 }  
@@ -1073,6 +1086,12 @@ int FileSelector(int type)
           {
             /* load ROM file from device then return ROM size (zero if an error occured) */
             ret = LoadFile(selection);
+#ifdef HW_WUP
+            /* the folder of the game is saved now, so the browser opens there
+               the next time even if the emulator is not closed properly */
+            if (ret > 0)
+              config_save();
+#endif
           }
 
           /* exit menu */

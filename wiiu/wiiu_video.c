@@ -264,15 +264,15 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
   }
 }
 
-/* game cover (file): any PNG type and size (SDL_image), up to COVER_MAX_PIXELS;
-   the size is read from the PNG header before decoding */
+/* game cover (file): a PNG or a JPEG of any type and size (SDL_image), up to
+   COVER_MAX_PIXELS; the size is read from the header before decoding */
 gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
 {
   long size;
   u8 *buf;
   SDL_RWops *rw;
   gx_texture *t;
-  int w, h;
+  int w, h, is_jpeg;
 
   if (!png_file) return NULL;
   fseek(png_file, 0, SEEK_END);
@@ -288,14 +288,22 @@ gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
     return NULL;
   }
 
-  /* PNG signature, then IHDR: width and height (big endian) at 16 and 20 */
-  if (memcmp(buf, "\x89PNG\r\n\x1a\n", 8))
+  if (!memcmp(buf, "\x89PNG\r\n\x1a\n", 8))
+  {
+    /* PNG: IHDR holds width and height (big endian) at 16 and 20 */
+    is_jpeg = 0;
+    w = (int)(((u32)buf[16] << 24) | (buf[17] << 16) | (buf[18] << 8) | buf[19]);
+    h = (int)(((u32)buf[20] << 24) | (buf[21] << 16) | (buf[22] << 8) | buf[23]);
+  }
+  else if (cover_jpeg_size(buf, size, &w, &h))
+  {
+    is_jpeg = 1;
+  }
+  else
   {
     free(buf);
     return NULL;
   }
-  w = (int)(((u32)buf[16] << 24) | (buf[17] << 16) | (buf[18] << 8) | buf[19]);
-  h = (int)(((u32)buf[20] << 24) | (buf[21] << 16) | (buf[22] << 8) | buf[23]);
   if (!cover_size_ok(w, h))
   {
     free(buf);
@@ -308,7 +316,7 @@ gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
     free(buf);
     return NULL;
   }
-  t = texture_from_surface(IMG_LoadPNG_RW(rw));
+  t = texture_from_surface(is_jpeg ? IMG_LoadJPG_RW(rw) : IMG_LoadPNG_RW(rw));
   SDL_RWclose(rw);
   free(buf);
   if (t)

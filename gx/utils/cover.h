@@ -15,6 +15,12 @@
    returns 1, or 0 if it does not fit in size bytes */
 int cover_path(char *out, size_t size, const char *base, const char *dir, const char *rom_name);
 
+/* the same with the extension given (png, jpg, jpeg) */
+int cover_path_ext(char *out, size_t size, const char *base, const char *dir, const char *rom_name, const char *ext);
+
+/* width and height of a JPEG from its headers; 1 if found, 0 if not a JPEG or not found */
+int cover_jpeg_size(const unsigned char *buf, long len, int *w, int *h);
+
 /* largest rectangle with the image's proportions inside the box, centred
    (the box itself if the image size is unknown) */
 void cover_fit(int img_w, int img_h, int box_x, int box_y, int box_w, int box_h,
