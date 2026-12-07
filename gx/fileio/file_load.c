@@ -62,7 +62,7 @@ char rom_filename[256];
 /* device root directories */
 #ifdef HW_RVL
 #ifdef HW_WUP
-static const char rootdir[TYPE_RECENT][10] = {"sd:/","usb:/","usb2:/"};
+static const char rootdir[TYPE_RECENT][10] = {"sd:/","usb:/","dvd:/"};
 
 /* the place of the ROM browser: -1 until the device button moves it */
 static int browse_device = -1;
@@ -486,13 +486,13 @@ int OpenDirectory(int device, int type)
   else
   {
 #ifdef HW_WUP
-    /* USB drives: mounted when first needed, FAT12/16/32 only */
-    if ((device == TYPE_USB) || (device == TYPE_USB2))
+    /* USB drive: mounted when first needed, FAT12/16/32 only */
+    if (device == TYPE_USB)
     {
-      if (!wiiu_usb_mount_slot((device == TYPE_USB2) ? 1 : 0))
+      if (!wiiu_usb_mount())
       {
         GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
-                              (device == TYPE_USB2) ? "USB2 not found" : "No FAT32 USB drive found");
+                                                              "No FAT32 USB drive found");
         return 0;
       }
     }

@@ -1,0 +1,32 @@
+name: Wii U test build
+
+# A .wuhb for testing, built in the devkitPro Docker image (Makefile.wiiu).
+# Runs on every push to a claude/** branch, or by hand (Actions > Run workflow);
+# the file is in the "Artifacts" of the run.
+on:
+  push:
+    branches: ['claude/**']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Host tests
+        run: |
+          gcc -Wall -Igx/utils tests/cover_test.c gx/utils/cover.c -o /tmp/cover_test && /tmp/cover_test
+          gcc -Wall -Igx/utils tests/device_test.c gx/utils/browsedev.c -o /tmp/device_test && /tmp/device_test
+
+      - name: Build the .wuhb
+        run: docker run --rm -v "$PWD":/src -w /src devkitpro/devkitppc make -f Makefile.wiiu -j"$(nproc)"
+
+      - name: Rename the file
+        run: cp genplus_wiiu.wuhb "genplus_wiiu_test_${GITHUB_SHA::7}.wuhb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: genplus_wiiu_test_${{ github.sha }}
+          path: genplus_wiiu_test_*.wuhb
+          if-no-files-found: error

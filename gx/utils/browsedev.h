@@ -7,24 +7,22 @@
 #define _BROWSEDEV_H_
 
 #define BD_SD        0   /* SD card only */
-#define BD_USB1      1   /* USB1 only (the old "USB" value) */
-#define BD_USB2      2   /* USB2 only */
-#define BD_MODE_USB  4   /* USB1 and USB2, the browser button switches */
-#define BD_MODE_ALL  5   /* SD, USB1 and USB2, the browser button switches */
+#define BD_USB       1   /* the USB drive only (the one the app can read: FAT) */
+#define BD_MODE_ALL  5   /* SD and USB, the browser button switches */
 
 /* 1 if l_device is one of the values above */
 int bd_valid(int l_device);
 
-/* the place (BD_SD, BD_USB1, BD_USB2) the browser opens on */
+/* the place (BD_SD or BD_USB) the browser opens on */
 int bd_start(int l_device);
 
-/* 1 if the browser button switches the place */
+/* 1 if the browser button is shown (and switches the place) */
 int bd_is_cycling(int l_device);
 
 /* the place after current for the browser button */
 int bd_next(int l_device, int current);
 
-/* next value of the setting: SD, USB, SD + USB, USB1 only, USB2 only */
+/* next value of the setting: SD, USB, SD + USB */
 int bd_next_setting(int l_device);
 
 /* label of the setting */

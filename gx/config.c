@@ -177,19 +177,9 @@ static int config_load(void)
         strcpy(config.lastdir_32x[TYPE_USB], USB_ROMS_DIR);
     }
 
-    /* the second USB drive uses the slot of the DVD: its folders from older
-       settings ("dvd:...") become the root of the drive; a setting value that
-       is not one of the five ROM Load Device ones becomes SD */
-    {
-      int i;
-      for (i = 0; i < 5; i++)
-        if (strncmp(config.lastdir[i][TYPE_USB2], "usb2:", 5))
-          strcpy(config.lastdir[i][TYPE_USB2], "usb2:/");
-      if (strncmp(config.lastdir_32x[TYPE_USB2], "usb2:", 5))
-        strcpy(config.lastdir_32x[TYPE_USB2], "usb2:/");
-      if (!bd_valid(config.l_device))
-        config.l_device = TYPE_SD;
-    }
+    /* a ROM Load Device value that is not SD, USB or SD + USB becomes SD */
+    if (!bd_valid(config.l_device))
+      config.l_device = TYPE_SD;
 #endif
 
     /* MODE on the same button as C (L and R of the 6-button USB pads were C) */
@@ -377,15 +367,6 @@ void config_default(void)
   sprintf (config.lastdir_32x[TYPE_SD],  "sd:%s/roms/",  DEFAULT_PATH);
   sprintf (config.lastdir_32x[TYPE_USB], "%s", USB_ROMS_DIR);
   sprintf (config.lastdir_32x[TYPE_DVD], "dvd:%s/roms/", DEFAULT_PATH);
-#ifdef HW_WUP
-  /* the second USB drive is in the slot of the DVD */
-  {
-    int i;
-    for (i = 0; i < 5; i++)
-      strcpy(config.lastdir[i][TYPE_USB2], "usb2:/");
-    strcpy(config.lastdir_32x[TYPE_USB2], "usb2:/");
-  }
-#endif
 #else
   config.l_device = TYPE_SD;
   sprintf (config.lastdir[0][TYPE_SD],  "%s/roms/",  DEFAULT_PATH);

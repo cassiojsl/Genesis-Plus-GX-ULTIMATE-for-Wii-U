@@ -940,27 +940,23 @@ static void prefmenu ()
       case 3:   /*** Default ROM device ***/
 #ifdef HW_WUP
         {
-          /* SD, USB, SD + USB, USB1 only, USB2 only */
+          /* SD, USB, SD + USB */
           int old_device = config.l_device;
-          int fail = 0;
           config.l_device = bd_next_setting(config.l_device);
           browse_device_set(-1);
 
-          /* a fixed USB place needs its drive now; the other values start
-             on a place that is checked when the browser opens */
-          if ((config.l_device == TYPE_USB) && !wiiu_usb_mount_slot(0)) fail = 1;
-          else if ((config.l_device == TYPE_USB2) && !wiiu_usb_mount_slot(1)) fail = 2;
-          else if ((config.l_device == TYPE_MODE_USB) || (config.l_device == TYPE_MODE_ALL))
-          {
-            wiiu_usb_mount_slot(0);
-            wiiu_usb_mount_slot(1);
-          }
-          if (fail)
+          /* USB needs its drive now; SD + USB starts on the SD card and the
+             drive is checked when the browser switches to it */
+          if ((config.l_device == TYPE_USB) && !wiiu_usb_mount())
           {
             GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
-                                  (fail == 2) ? "USB2 not found" : "No FAT32 USB drive found");
+                                                                  "No FAT32 USB drive found");
             config.l_device = old_device;
             browse_device_set(-1);
+          }
+          else if (config.l_device == TYPE_MODE_ALL)
+          {
+            wiiu_usb_mount();
           }
         }
         sprintf (items[3].text, "ROM Load Device: %s", bd_label(config.l_device));

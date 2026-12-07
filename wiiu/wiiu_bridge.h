@@ -55,9 +55,6 @@ int wiiu_sd_mount(void);
 
 /* "usb:" device: a FAT32 USB drive (libfat + libmocha), 1 when mounted */
 int wiiu_usb_mount(void);
-/* slot 0: "usb:" (first FAT drive), slot 1: "usb2:" (second FAT drive); drives
-   that are not FAT12/16/32 (Wii U format, exFAT, NTFS) are skipped */
-int wiiu_usb_mount_slot(int slot);
 /* why the last mount failed: 0 nothing, 1 no drive, 2 a drive that is not FAT */
 int wiiu_usb_last_error(void);
 void wiiu_usb_unmount(void);

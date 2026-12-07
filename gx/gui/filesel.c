@@ -140,32 +140,27 @@ static gui_image bg_filesel[16] =
 static int cover_on = 0;
 
 #ifdef HW_WUP
-/* the device button (Y): SD / USB1 / USB2 in the "USB" and "SD + USB" settings */
+/* the device button (Y): SD / USB, only in the "SD + USB" setting */
 static int device_btn = 0;
 
 static const char *place_name(int device)
 {
-  return (device == TYPE_USB) ? "USB1" : (device == TYPE_USB2) ? "USB2" : "SD";
+  return (device == TYPE_USB) ? "USB" : "SD";
 }
 
-/* moves the browser to the next place that can be read, then reopens the
-   last folder of the system there; returns 1 if the list changed */
+/* moves the browser to the other place (SD or USB), then reopens the last
+   folder of the system there; returns 1 if the list changed */
 static int device_switch(int type, u32 *max)
 {
   int cur = browse_device_get();
-  int next = cur;
-  int tries, found = 0, n;
+  int next = bd_next(config.l_device, cur);
+  int n;
 
-  for (tries = 0; tries < 2 && !found; tries++)
+  /* the USB drive: mounted now, FAT12/16/32 only */
+  if ((next == TYPE_USB) && !wiiu_usb_mount())
   {
-    next = bd_next(config.l_device, next);
-    if (next == TYPE_SD) found = 1;
-    else if (next == TYPE_USB) found = wiiu_usb_mount_slot(0);
-    else if (next == TYPE_USB2) found = wiiu_usb_mount_slot(1);
-  }
-  if (!found || (next == cur))
-  {
-    GUI_WaitPrompt("Device", "No other device found");
+    GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
+                                                          "No FAT32 USB drive found");
     return 0;
   }
 
