@@ -51,6 +51,7 @@
 #include "file_slot.h"
 #include "autocrop.h"
 #include "gamesettings.h"
+#include "coverdl.h"
 
 #ifdef HW_RVL
 #include <ogc/usbmouse.h>
@@ -510,6 +511,9 @@ static gui_item items_prefs[] =
   {NULL,NULL,"Wiimote Timeout: OFF","Enable/Disable Wii remote automatic shutdown",    56,132,276,48},
   {NULL,NULL,"Wiimote Calibration: AUTO","Calibrate Wii remote pointer",               56,132,276,48},
 #endif
+#ifdef HW_WUP
+  {NULL,NULL,"Download Covers",         "Get the missing covers from GitHub (internet)",   56,132,276,48},
+#endif
 };
 
 /* Save Manager */
@@ -901,7 +905,11 @@ static void prefmenu ()
   sprintf (items[13].text, "Wiimote Timeout: %s", config.autosleep ? "5 MIN":"30 MIN");
   sprintf (items[14].text, "Wiimote Calibration: %s", ((config.calx * config.caly) != 0) ? "MANUAL":"AUTO");
   sprintf (items[14].comment, "%s", ((config.calx * config.caly) != 0) ? "Reset default Wii remote pointer calibration":"Calibrate Wii remote pointer");
+#ifdef HW_WUP
+  m->max_items = 16;
+#else
   m->max_items = 15;
+#endif
 #else
   m->max_items = 13;
 #endif
@@ -1090,6 +1098,12 @@ static void prefmenu ()
           sprintf (items[14].comment, "Calibrate Wii remote pointer");
           config.calx = config.caly = 0;
         }
+        break;
+#endif
+
+#ifdef HW_WUP
+      case 15:   /*** Download Covers ***/
+        coverdl_run();
         break;
 #endif
 

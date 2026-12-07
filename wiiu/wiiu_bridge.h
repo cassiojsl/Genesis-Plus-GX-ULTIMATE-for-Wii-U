@@ -57,6 +57,12 @@ int wiiu_sd_mount(void);
 int wiiu_usb_mount(void);
 /* why the last mount failed: 0 nothing, 1 no drive, 2 a drive that is not FAT */
 int wiiu_usb_last_error(void);
+
+/* HTTPS downloads (wiiu_net.c): wiiu_net_get gives the HTTP status (200 with
+   *data, malloc'd, ending with a 0 after *len bytes), or -1 without network */
+int wiiu_net_init(void);
+void wiiu_net_exit(void);
+int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max);
 void wiiu_usb_unmount(void);
 
 /* threads (libogc LWP), on the core of the main thread */

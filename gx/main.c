@@ -465,6 +465,7 @@ void shutdown(void)
      USB drives when it starts again */
   {
     extern void wiiu_usb_unmount(void);
+    extern void wiiu_net_exit(void);
 
     /* files that stay open while a game runs are closed first: the tracks of
        a Sega CD image and the music of Paprium. If the drive went away under
@@ -474,6 +475,7 @@ void shutdown(void)
     punchium_shutdown();
 
     wiiu_usb_unmount();
+    wiiu_net_exit();  /* Download Covers */
   }
 #endif
 
