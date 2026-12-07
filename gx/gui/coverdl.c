@@ -16,6 +16,7 @@
 
 #include "shared.h"
 #include "gui.h"
+#include "font.h"
 #include "file_load.h"
 #include "cover.h"
 #include "covermatch.h"
@@ -76,6 +77,19 @@ static void list_free(strlist *l)
   for (i = 0; i < l->count; i++) free(l->items[i]);
   free(l->items);
   memset(l, 0, sizeof(*l));
+}
+
+/* the message box is 316 pixels wide: a longer text ends with "..." */
+static void fit_text(char *s, int size)
+{
+  size_t n = strlen(s);
+  if (FONT_getWidth(s, size) <= 296) return;
+  while (n > 3)
+  {
+    n--;
+    strcpy(s + n, "...");
+    if (FONT_getWidth(s, size) <= 296) return;
+  }
 }
 
 static int cancelled(void)
@@ -443,7 +457,7 @@ void coverdl_run(void)
   int type, saved = 0, missing = 0, errors = 0, limit = 0, stop = 0, total = 0;
   char title[64], msg[128];
 
-  if (!GUI_WaitConfirm("Download Covers", "Download the missing covers from GitHub?"))
+  if (!GUI_WaitConfirm("Download Covers", "Get missing covers from GitHub?"))
     return;
 
   GUI_MsgBoxOpen("Download Covers", "Connecting...", 1);
@@ -462,7 +476,7 @@ void coverdl_run(void)
     char **keys = NULL;
     int device, i, got;
 
-    snprintf(title, sizeof(title), "Download Covers - %s", sys->name);
+    snprintf(title, sizeof(title), "Covers: %s", sys->name);
     GUI_MsgBoxUpdate(title, "Looking for games...");
 
     /* the last folder of the system on the SD card and on the USB drive */
@@ -522,6 +536,7 @@ void coverdl_run(void)
 
       snprintf(msg, sizeof(msg), "(%d/%d) %s", i + 1, games.count, rom);
       if (strlen(msg) > 60) strcpy(msg + 57, "...");
+      fit_text(msg, 18);
       GUI_MsgBoxUpdate(NULL, msg);
 
       m = cm_match(rom, header_title(games.items[i], header, sizeof(header)) ? header : NULL,
@@ -548,11 +563,14 @@ void coverdl_run(void)
     GUI_WaitPrompt("Download Covers", "All the games have a cover");
     return;
   }
-  snprintf(msg, sizeof(msg), "%s%d saved, %d not found, %d errors",
-           stop ? "Stopped: " : "", saved, missing, errors);
+  if (errors)
+    snprintf(msg, sizeof(msg), "Saved %d, not found %d, errors %d", saved, missing, errors);
+  else
+    snprintf(msg, sizeof(msg), "Saved %d, not found %d", saved, missing);
   if (limit && !saved)
-    strcpy(msg, "GitHub limit reached, try again in an hour");
-  GUI_WaitPrompt("Download Covers", msg);
+    strcpy(msg, "GitHub limit reached, try later");
+  fit_text(msg, 18);
+  GUI_WaitPrompt(stop ? "Download Covers: Stopped" : "Download Covers", msg);
 }
 
 #endif
