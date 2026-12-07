@@ -161,6 +161,7 @@ typedef struct
   uint8 p32x_frameskip;        /* PICO32X_FRAMESKIP_* (off, auto, or 1 to 4 frames) */
   uint8 p32x_m68k_auto_oc;     /* 1: 68k overclock automatic, up to p32x_m68k_overclock */
   uint8 z80_auto_overclock;    /* 1: z80_overclock only when an 8-bit game slows down (core/autooc.c) */
+  uint8 l_place;               /* Wii U, ROM Load Device SD + USB: where the browser was last (TYPE_SD, TYPE_USB) */
 } t_config;
 
 /* The last directory of a file type: the 32X one was added at the end of

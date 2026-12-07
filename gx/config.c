@@ -79,6 +79,7 @@
 #define CONFIG_SIZE_BEFORE_32X_SETTINGS ((offsetof(t_config, p32x_msh2) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_32X_FRAMESKIP ((offsetof(t_config, p32x_frameskip) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_Z80_AUTO_OC ((offsetof(t_config, z80_auto_overclock) + 3) & ~3)
+#define CONFIG_SIZE_BEFORE_PLACE ((offsetof(t_config, l_place) + 3) & ~3)
 
 t_config config;
 
@@ -96,7 +97,7 @@ static int config_load(void)
     if ((size != sizeof(config)) && (size != CONFIG_SIZE_BEFORE_AUTOCROP) && (size != CONFIG_SIZE_BEFORE_AUTOCROP_SCALE) &&
         (size != CONFIG_SIZE_BEFORE_BEZEL) && (size != CONFIG_SIZE_BEFORE_MUSIC) && (size != CONFIG_SIZE_BEFORE_32X) &&
         (size != CONFIG_SIZE_BEFORE_32X_SETTINGS) && (size != CONFIG_SIZE_BEFORE_32X_FRAMESKIP) &&
-        (size != CONFIG_SIZE_BEFORE_Z80_AUTO_OC))
+        (size != CONFIG_SIZE_BEFORE_Z80_AUTO_OC) && (size != CONFIG_SIZE_BEFORE_PLACE))
     {
       fclose(fp);
       return 0;
@@ -162,6 +163,10 @@ static int config_load(void)
     if ((size <= (long)offsetof(t_config, z80_auto_overclock)) || (config.z80_auto_overclock > 1))
     {
       config.z80_auto_overclock = 0;
+    }
+    if ((size <= (long)offsetof(t_config, l_place)) || (config.l_place > 1))
+    {
+      config.l_place = 0;  /* the SD card */
     }
     /* 32X settings: the defaults set before for older files, else checked */
     pico32x_config_check();
@@ -261,6 +266,7 @@ void config_default(void)
   config.s68k_auto_overclock = 0;
   config.z80_overclock  = 1.0;
   config.z80_auto_overclock = 0;
+  config.l_place = 0;
 
   /* video options */
   config.xshift   = 0;

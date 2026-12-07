@@ -70,14 +70,24 @@ static int browse_device = -1;
 
 int browse_device_get(void)
 {
-  if (!bd_is_cycling(config.l_device) || (browse_device < 0))
+  if (!bd_is_cycling(config.l_device))
     return bd_start(config.l_device);
+  if (browse_device < 0)
+  {
+    /* SD + USB: the place used last time (config.l_place), the USB drive
+       only if it can be read now */
+    browse_device = TYPE_SD;
+    if ((config.l_place == TYPE_USB) && wiiu_usb_mount())
+      browse_device = TYPE_USB;
+  }
   return browse_device;
 }
 
 void browse_device_set(int device)
 {
   browse_device = device;
+  if ((device == TYPE_SD) || (device == TYPE_USB))
+    config.l_place = device;  /* saved with the settings */
 }
 
 /* the saves folder: on the SD card, or on the FAT32 USB drive with the Saves
