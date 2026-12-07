@@ -465,6 +465,14 @@ void shutdown(void)
      USB drives when it starts again */
   {
     extern void wiiu_usb_unmount(void);
+
+    /* files that stay open while a game runs are closed first: the tracks of
+       a Sega CD image and the music of Paprium. If the drive went away under
+       them, closing them when the app ends (exit) would use a device that
+       no longer exists, and the Wii U would not come back to its Menu. */
+    cdd_unload();
+    punchium_shutdown();
+
     wiiu_usb_unmount();
   }
 #endif
