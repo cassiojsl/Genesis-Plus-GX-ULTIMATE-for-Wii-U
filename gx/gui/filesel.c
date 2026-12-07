@@ -1142,6 +1142,9 @@ int FileSelector(int type)
         if (back_streak && (offset_ == -1) && back_start_dir[0])
         {
           strcpy(GetCurrentDirectory(), back_start_dir);
+
+          /* the selection was in the list of the root: the folder opens at its top */
+          selection = offset = 0;
         }
         back_streak = 0;
 
@@ -1251,4 +1254,14 @@ void ClearSelector(u32 max)
   maxfiles = max;
   offset = 0;
   selection = 0;
+}
+
+void UpdateSelector(u32 max)
+{
+  maxfiles = max;
+  if ((selection >= maxfiles) || (offset >= maxfiles) || (selection < offset))
+  {
+    offset = 0;
+    selection = 0;
+  }
 }

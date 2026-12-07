@@ -618,6 +618,13 @@ int OpenDirectory(int device, int type)
       ClearSelector(max);
     }
   }
+  else if (type < FILETYPE_MAX)
+  {
+    /* same system and device: the list is read again, and it may not be the
+       folder that was left (Back from the root opens the folder where the
+       climb started), so the selection is kept only if it is still in it */
+    UpdateSelector(max);
+  }
 
   return max;
 }
