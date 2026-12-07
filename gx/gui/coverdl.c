@@ -457,7 +457,7 @@ void coverdl_run(void)
   int type, saved = 0, missing = 0, errors = 0, limit = 0, stop = 0, total = 0;
   char title[64], msg[128];
 
-  if (!GUI_WaitConfirm("Download Covers", "Get missing covers from Internet?"))
+  if (!GUI_WaitConfirm("Download Covers", "Get missing covers from web?"))
     return;
 
   GUI_MsgBoxOpen("Download Covers", "Connecting...", 1);
