@@ -378,8 +378,8 @@ gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
     free(buf);
     return NULL;
   }
-  /* the frame is 170x234: kept at twice that, so the texture stays small */
-  t = texture_from_surface(surface_fit_down(is_jpeg ? IMG_LoadJPG_RW(rw) : IMG_LoadPNG_RW(rw), 340, 468));
+  /* kept at COVER_TEX_W x COVER_TEX_H at most, so the texture stays small */
+  t = texture_from_surface(surface_fit_down(is_jpeg ? IMG_LoadJPG_RW(rw) : IMG_LoadPNG_RW(rw), COVER_TEX_W, COVER_TEX_H));
   SDL_RWclose(rw);
   free(buf);
   if (t)
@@ -388,6 +388,53 @@ gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
     if (src_h) *src_h = t->height;
   }
   return t;
+}
+
+/* cache of a decoded cover: "GXCV", size and time of the cover file, width,
+   height (u32 each, native order), then RGBA rows. Opening it skips decoding. */
+gx_texture *gxTextureOpenCoverCache(FILE *f, u32 src_size, u32 src_mtime, int *w, int *h)
+{
+  u32 hdr[5];
+  SDL_Surface *s;
+  int y;
+
+  if (!f || (fread(hdr, 4, 5, f) != 5)) return NULL;
+  if (memcmp(&hdr[0], "GXCV", 4) || (hdr[1] != src_size) || (hdr[2] != src_mtime)) return NULL;
+  if ((hdr[3] == 0) || (hdr[4] == 0) || (hdr[3] > COVER_TEX_W) || (hdr[4] > COVER_TEX_H)) return NULL;
+
+  s = SDL_CreateRGBSurfaceWithFormat(0, (int)hdr[3], (int)hdr[4], 32, SDL_PIXELFORMAT_RGBA32);
+  if (!s) return NULL;
+  for (y = 0; y < s->h; y++)
+  {
+    if (fread((u8 *)s->pixels + y * s->pitch, 4, s->w, f) != (size_t)s->w)
+    {
+      SDL_FreeSurface(s);
+      return NULL;
+    }
+  }
+  if (w) *w = (int)hdr[3];
+  if (h) *h = (int)hdr[4];
+  return texture_from_surface(s);
+}
+
+int gxTextureSaveCoverCache(gx_texture *texture, FILE *f, u32 src_size, u32 src_mtime)
+{
+  u32 hdr[5];
+  SDL_Surface *s;
+  int y;
+
+  if (!texture || !f) return 0;
+  s = ((wiiu_tex *)texture->data)->surf;
+  if (!s) return 0;
+  memcpy(&hdr[0], "GXCV", 4);
+  hdr[1] = src_size;
+  hdr[2] = src_mtime;
+  hdr[3] = (u32)s->w;
+  hdr[4] = (u32)s->h;
+  if (fwrite(hdr, 4, 5, f) != 5) return 0;
+  for (y = 0; y < s->h; y++)
+    if (fwrite((u8 *)s->pixels + y * s->pitch, 4, s->w, f) != (size_t)s->w) return 0;
+  return 1;
 }
 
 void gxTextureWritePNG(gx_texture *texture, FILE *png_file)
@@ -1048,9 +1095,9 @@ void gx_video_AutoCropLoad(void)
   autocrop_mode = config.autocrop;
   memset(crop_border, 0, sizeof(crop_border));
   left_blank_frames = 0;
-  if (!config.s_device && rom_filename[0])
+  if (rom_filename[0])
   {
-    snprintf(filename, sizeof(filename), "%s/saves/%s.autocrop", DEFAULT_PATH, rom_filename);
+    snprintf(filename, sizeof(filename), "%s/saves/%s.autocrop", SAVES_BASE, rom_filename);
     autocrop_load_layouts(&autocrop, filename);
   }
 }
@@ -1058,9 +1105,9 @@ void gx_video_AutoCropLoad(void)
 void gx_video_AutoCropSave(void)
 {
   char filename[MAXPATHLEN];
-  if (autocrop.layouts_changed && !config.s_device && rom_filename[0])
+  if (autocrop.layouts_changed && rom_filename[0])
   {
-    snprintf(filename, sizeof(filename), "%s/saves/%s.autocrop", DEFAULT_PATH, rom_filename);
+    snprintf(filename, sizeof(filename), "%s/saves/%s.autocrop", SAVES_BASE, rom_filename);
     autocrop_save_layouts(&autocrop, filename);
   }
 }

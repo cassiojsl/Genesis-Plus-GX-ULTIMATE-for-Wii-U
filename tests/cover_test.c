@@ -26,6 +26,9 @@ int main(void)
     assert(cover_jpeg_size((const unsigned char *)"\x89PNG....", 8, &jw, &jh) == 0);
   }
 
+  assert(cover_cache_path(buf, sizeof(buf), "/a", "md", "Sonic.gen") == 1);
+  assert(!strcmp(buf, "/a/covers/.cache/md/Sonic.cvc"));
+
   cover_fit(300, 300, 387, 140, 170, 234, &x, &y, &w, &h);
   assert(w == 170 && h == 170 && x == 387 && y == 172);
   cover_fit(100, 200, 0, 0, 170, 234, &x, &y, &w, &h);

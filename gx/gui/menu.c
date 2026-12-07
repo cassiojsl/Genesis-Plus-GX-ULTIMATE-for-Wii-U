@@ -862,9 +862,9 @@ static void prefmenu ()
   /* Wii U: games on the SD card or a FAT32 USB drive, saves on the SD card
      (no DVD drive, no memory cards) */
   if (!bd_valid(config.l_device)) config.l_device = TYPE_SD;
-  config.s_device = 0;
+  if (config.s_device > 1) config.s_device = 0;
   sprintf (items[3].text, "ROM Load Device: %s", bd_label(config.l_device));
-  sprintf (items[4].text, "Saves Device: SD");
+  sprintf (items[4].text, "Saves Device: %s", config.s_device ? "USB" : "SD");
 #else
 #ifdef HW_RVL
   if (config.l_device == TYPE_USB) sprintf (items[3].text, "ROM Load Device: USB");
@@ -975,6 +975,16 @@ static void prefmenu ()
 
       case 4:   /*** Default saves device ***/
 #ifdef HW_WUP
+        /* SD or the FAT32 USB drive */
+        config.s_device ^= 1;
+        saves_base_reset();
+        if (config.s_device && !wiiu_usb_mount())
+        {
+          GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
+                                                                "No FAT32 USB drive found");
+          config.s_device = 0;
+        }
+        sprintf (items[4].text, "Saves Device: %s", config.s_device ? "USB" : "SD");
         break;
 #endif
         config.s_device = (config.s_device + 1) % 3;

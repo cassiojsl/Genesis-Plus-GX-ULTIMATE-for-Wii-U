@@ -175,7 +175,7 @@ static int game_path(char *path, int size)
   {
     return 0;
   }
-  snprintf(path, size, "%s/saves/%s.cfg", DEFAULT_PATH, rom_filename);
+  snprintf(path, size, "%s/saves/%s.cfg", SAVES_BASE, rom_filename);
   return 1;
 }
 

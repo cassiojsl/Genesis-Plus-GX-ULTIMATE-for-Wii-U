@@ -22,6 +22,25 @@ int cover_path_ext(char *out, size_t size, const char *base, const char *dir, co
   return 1;
 }
 
+int cover_cache_path(char *out, size_t size, const char *base, const char *dir, const char *rom_name)
+{
+  const char *dot = strrchr(rom_name, '.');
+  const char *slash = strrchr(rom_name, '/');
+  int len = (int)strlen(rom_name);
+  int n;
+
+  if (dot && (!slash || dot > slash) && (dot != rom_name))
+    len = (int)(dot - rom_name);
+
+  n = snprintf(out, size, "%s/covers/.cache/%s/%.*s.cvc", base, dir, len, rom_name);
+  if (n < 0 || (size_t)n >= size)
+  {
+    if (size) out[0] = 0;
+    return 0;
+  }
+  return 1;
+}
+
 int cover_path(char *out, size_t size, const char *base, const char *dir, const char *rom_name)
 {
   return cover_path_ext(out, size, base, dir, rom_name, "png");

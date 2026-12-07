@@ -739,11 +739,12 @@ static u32 md_to_retro(u16 p)
 
 static void core_init(void)
 {
+  /* the saves folder can change with the Saves Device setting */
+  snprintf(save_dir, sizeof(save_dir), "%s/saves/32x", SAVES_BASE);
   if (core_ready)
     return;
   snprintf(system_dir, sizeof(system_dir), "%s/bios", DEFAULT_PATH);
-  snprintf(save_dir, sizeof(save_dir), "%s/saves/32x", DEFAULT_PATH);
-  retro_set_environment(core_environment);
+    retro_set_environment(core_environment);
   retro_set_video_refresh(core_video);
   retro_set_audio_sample(core_audio_sample);
   retro_set_audio_sample_batch(core_audio_batch);

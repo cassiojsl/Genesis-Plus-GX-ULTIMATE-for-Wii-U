@@ -180,6 +180,10 @@ static int config_load(void)
     /* a ROM Load Device value that is not SD, USB or SD + USB becomes SD */
     if (!bd_valid(config.l_device))
       config.l_device = TYPE_SD;
+
+    /* Saves Device: SD or USB */
+    if (config.s_device > 1)
+      config.s_device = 0;
 #endif
 
     /* MODE on the same button as C (L and R of the 6-button USB pads were C) */

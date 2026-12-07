@@ -46,6 +46,7 @@
 #include "pico32x.h"
 
 #include <errno.h>
+#include <sys/stat.h>
 #include <iso9660.h>
 #ifdef HW_WUP
 #include "wiiu_bridge.h"
@@ -77,6 +78,43 @@ int browse_device_get(void)
 void browse_device_set(int device)
 {
   browse_device = device;
+}
+
+/* the saves folder: on the SD card, or on the FAT32 USB drive with the Saves
+   Device setting on USB (s_device 1). If the drive is not there the SD card is used. */
+static int usb_saves_state = 0;  /* 0 not tried, 1 ready, 2 not available */
+
+void saves_base_reset(void)
+{
+  usb_saves_state = 0;
+}
+
+const char *saves_base(void)
+{
+  static const char *const dirs[] = {"", "/wiiu", "/wiiu/apps", DEFAULT_PATH, DEFAULT_PATH "/saves",
+                                     DEFAULT_PATH "/saves/md", DEFAULT_PATH "/saves/ms", DEFAULT_PATH "/saves/gg",
+                                     DEFAULT_PATH "/saves/sg", DEFAULT_PATH "/saves/32x", DEFAULT_PATH "/saves/cd"};
+  if (config.s_device != 1)
+    return DEFAULT_PATH;
+
+  if (usb_saves_state == 0)
+  {
+    if (wiiu_usb_mount())
+    {
+      unsigned int i;
+      char path[MAXPATHLEN];
+      for (i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
+      {
+        snprintf(path, sizeof(path), "usb:%s", dirs[i]);
+        if (path[strlen(path) - 1] != '/' && dirs[i][0])
+          mkdir(path, S_IRWXU);
+      }
+      usb_saves_state = 1;
+    }
+    else
+      usb_saves_state = 2;
+  }
+  return (usb_saves_state == 1) ? "usb:" DEFAULT_PATH : DEFAULT_PATH;
 }
 #else
 static const char rootdir[TYPE_RECENT][10] = {"sd:/","usb:/","dvd:/"};
