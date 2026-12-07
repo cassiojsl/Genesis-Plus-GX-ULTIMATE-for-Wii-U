@@ -512,7 +512,7 @@ static gui_item items_prefs[] =
   {NULL,NULL,"Wiimote Calibration: AUTO","Calibrate Wii remote pointer",               56,132,276,48},
 #endif
 #ifdef HW_WUP
-  {NULL,NULL,"Download Covers",         "Get the missing covers from GitHub (internet)",   56,132,276,48},
+  {NULL,NULL,"Download Covers",         "Get the missing covers from Internet",            56,132,276,48},
 #endif
 };
 
