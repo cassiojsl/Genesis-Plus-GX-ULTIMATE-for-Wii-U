@@ -2973,9 +2973,10 @@ static void ctrlmenu_raz(void)
 
 static void ctrlmenu(void)
 {
-  /* the menu shows and changes the configured controllers, not the ones that
-     replaced them for this run */
-  gx_input_Unsubstitute(1);
+  /* the menu shows the controllers in use, a replacement too (the icon of
+     the GamePad when it replaced a missing controller); one changed here
+     becomes the configured one (gx_input_MenuEnd) */
+  gx_input_MenuBegin();
 
   int old_player = -1;
   int i = 0;
@@ -3819,6 +3820,8 @@ static void ctrlmenu(void)
     gxTextureClose(&items_device[5].texture);
   }
 #endif
+
+  gx_input_MenuEnd();
 }
 
 /****************************************************************************

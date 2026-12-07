@@ -459,6 +459,16 @@ void shutdown(void)
   gx_video_Shutdown();
   if (bitmap.data) free(bitmap.data);
 
+#ifdef HW_WUP
+  /* the USB drive (games, saves) is unmounted whatever way the app is left
+     (Exit of the menu, or Close in the HOME Menu): the Wii U Menu reads its
+     USB drives when it starts again */
+  {
+    extern void wiiu_usb_unmount(void);
+    wiiu_usb_unmount();
+  }
+#endif
+
 #ifdef HW_RVL
   /* unmount all devices */
   ISO9660_Unmount("dvd:");

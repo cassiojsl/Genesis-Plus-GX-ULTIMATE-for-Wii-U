@@ -555,15 +555,36 @@ static void cover_work(void)
   OSUnlockMutex(&cover_mtx);
 }
 
+static volatile int cover_quit;
+
 static int cover_thread_main(int argc, void *argv)
 {
   (void)argc; (void)argv;
   for (;;)
   {
     OSWaitSemaphore(&cover_go);
+    if (cover_quit) break;
     cover_work();
   }
   return 0;
+}
+
+/* the thread ends before the app does (it may be reading the SD card) */
+static void cover_thread_stop(void)
+{
+  int ret;
+  if (cover_state != 1) return;
+  cover_quit = 1;
+  OSSignalSemaphore(&cover_go);
+  OSJoinThread(&cover_thread_obj, &ret);
+  MEMFreeToDefaultHeap(cover_stack);
+  cover_stack = NULL;
+  if (cover_res_surf)
+  {
+    SDL_FreeSurface(cover_res_surf);
+    cover_res_surf = NULL;
+  }
+  cover_state = -1;  /* no new thread: covers are then loaded in the menu */
 }
 
 void gxCoverRequest(int id, const char *dir, const char *rom_name)
@@ -1955,8 +1976,11 @@ void gx_video_Init(void)
   UNLOCK();
 }
 
+static void cover_thread_stop(void);
+
 void gx_video_Shutdown(void)
 {
+  cover_thread_stop();
   FONT_Shutdown();
 }
 

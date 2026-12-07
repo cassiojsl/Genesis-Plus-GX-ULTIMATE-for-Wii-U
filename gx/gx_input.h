@@ -64,6 +64,8 @@ typedef struct
 
 extern void gx_input_Init(void);
 extern int gx_input_FindDevices(void);
+extern void gx_input_MenuBegin(void);         /* Controllers menu: the controllers in use are shown */
+extern void gx_input_MenuEnd(void);           /* a controller changed there becomes the configured one */
 extern void gx_input_Unsubstitute(int forget);  /* the configured controllers of replaced players */
 extern void gx_input_SetDefault(void);
 extern void gx_input_CheckKeys(void);  /* fixes a MODE key on C's button */

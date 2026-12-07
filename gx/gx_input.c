@@ -1465,6 +1465,32 @@ void gx_input_Init(void)
    connected again, and is the one saved in config.ini. */
 static t_input_config sub_orig[MAX_INPUTS];
 static u8 sub_active[MAX_INPUTS];
+static t_input_config sub_seen[MAX_INPUTS];  /* the controllers shown when the menu opened */
+
+/* the Controllers menu shows the controllers in use (a replacement too); a
+   player whose controller is changed there keeps the new one as configured */
+void gx_input_MenuBegin(void)
+{
+  int i;
+  for (i=0; i<MAX_INPUTS; i++)
+  {
+    sub_seen[i].device = config.input[i].device;
+    sub_seen[i].port   = config.input[i].port;
+  }
+}
+
+void gx_input_MenuEnd(void)
+{
+  int i;
+  for (i=0; i<MAX_INPUTS; i++)
+  {
+    if (sub_active[i] && ((config.input[i].device != sub_seen[i].device) ||
+                          (config.input[i].port != sub_seen[i].port)))
+    {
+      sub_active[i] = 0;
+    }
+  }
+}
 
 /* gives the configured controllers back to the players that had one replaced;
    forget: they are not replaced any more (the Controllers menu changes them) */
