@@ -469,9 +469,14 @@ static gui_item items_video[] =
   {NULL,NULL,"TV mode: 50/60HZ",            "Select video refresh rate",                         56,132,276,48},
   {NULL,NULL,"VSYNC: AUTO",                 "Enable/Disable sync with video hardware",           56,132,276,48},
   {NULL,NULL,"Bilinear Filter: OFF",        "Enable/Disable GX hardware texture filtering",      56,132,276,48},
+#ifndef HW_WUP
+  /* the Wii U has no such filters (GX copy filter, VI trap filter) */
   {NULL,NULL,"Deflickering Filter: AUTO",   "Enable/Disable GX hardware framebuffer filtering",  56,132,276,48},
+#endif
 #ifdef HW_RVL
+#ifndef HW_WUP
   {NULL,NULL,"Trap Filter: ON",             "Enable/Disable VI hardware composite out filtering",56,132,276,48},
+#endif
   {NULL,NULL,"Gamma Correction: 1.0",       "Adjust VI hardware gamma correction",               56,132,276,48},
 #endif
   {NULL,NULL,"Auto Crop: OFF",              "Crop black borders around the game picture",        56,132,276,48},
@@ -2252,9 +2257,11 @@ static void systemmenu ()
    Wii U) are the lines just before VI_OFFSET */
 #ifdef HW_RVL
 #ifdef HW_WUP
-#define VI_OFFSET 11
+#define VI_OFFSET 9     /* no Deflickering and Trap filters, Scanlines added */
+#define GAMMA_ITEM 4
 #else
 #define VI_OFFSET 10
+#define GAMMA_ITEM 6
 #endif
 static void update_gamma(void)
 {
@@ -2403,11 +2410,15 @@ static void videomenu ()
     sprintf (items[2].text, "VSYNC: OFF");
 
   sprintf (items[3].text, "Bilinear Filter: %s", config.bilinear ? " ON" : "OFF");
+#ifndef HW_WUP
   sprintf (items[4].text, "Deflickering Filter: %s", config.vfilter ? "AUTO" : "OFF");
+#endif
 
 #ifdef HW_RVL
+#ifndef HW_WUP
   sprintf (items[5].text, "Trap Filter: %s", config.trap ? " ON" : "OFF");
-  sprintf (items[6].text, "Gamma Correction: %1.1f", config.gamma);
+#endif
+  sprintf (items[GAMMA_ITEM].text, "Gamma Correction: %1.1f", config.gamma);
 #endif
 
   autocrop_text(&items[AUTOCROP_ITEM]);
@@ -2562,22 +2573,26 @@ static void videomenu ()
         break;
       }
 
+#ifndef HW_WUP
       case 4: /*** GX Copy filtering (deflickering filter) ***/
       {
         config.vfilter ^= 1;
         sprintf (items[4].text, "Deflickering Filter: %s", config.vfilter ? "AUTO" : "OFF");
         break;
       }
+#endif
 
 #ifdef HW_RVL
+#ifndef HW_WUP
       case 5: /*** VIDEO Trap filtering ***/
       {
         config.trap ^= 1;
         sprintf (items[5].text, "Trap Filter: %s", config.trap ? " ON" : "OFF");
         break;
       }
+#endif
 
-      case 6: /*** VIDEO Gamma correction ***/
+      case GAMMA_ITEM: /*** VIDEO Gamma correction ***/
       {
         if (system_hw) 
         {
@@ -2597,7 +2612,7 @@ static void videomenu ()
           m->arrows[1]->state = state[1];
           m->screenshot = 0;
           strcpy(m->title,"Video Settings");
-          sprintf (items[6].text, "Gamma Correction: %1.1f", config.gamma);
+          sprintf (items[GAMMA_ITEM].text, "Gamma Correction: %1.1f", config.gamma);
           VIDEO_SetGamma(VI_GM_1_0);
           VIDEO_Flush();
         }
@@ -4600,6 +4615,11 @@ static void exitmenu(void)
 
   /* check if loader stub exists */
   int maxitems = reload ? 3 : 2;
+
+#ifdef HW_WUP
+  /* "Exit to System Menu" selected first */
+  GUI_OptionWindowStart(1);
+#endif
 
   /* display option window */
   switch (GUI_OptionWindow(&menu_main, title, infos, items, maxitems))
