@@ -96,7 +96,7 @@ extern void saves_base_reset(void);
 #define VERSION "Genesis Plus GX ULTIMATE 1.2.2" /* based on Genesis Plus GX 1.7.5 */
 #ifdef HW_WUP
 /* the version of the Wii U port (its releases: wiiu-v<version>) */
-#define WIIU_VERSION "1.0.1"
+#define WIIU_VERSION "1.0.2"
 #endif
 
 #define VIDEO_WAIT    0x01
