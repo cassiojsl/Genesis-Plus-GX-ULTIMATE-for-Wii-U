@@ -104,6 +104,12 @@ int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
 
   curl_easy_setopt(c, CURLOPT_URL, url);
   curl_easy_setopt(c, CURLOPT_CAINFO_BLOB, &ca);
+  /* the libcurl of the Wii U also reads, by default, the certificates of
+     the system (/vol/storage_mlc01/sys/title/0005001b/10054000/content/scerts),
+     a folder the app cannot read: curl then fails with "Error reading ca cert
+     path" before trying cacert.pem. Only the certificates built in are used. */
+  curl_easy_setopt(c, CURLOPT_CAPATH, NULL);
+  curl_easy_setopt(c, CURLOPT_CAINFO, NULL);
   curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
   curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
   curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
