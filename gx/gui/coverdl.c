@@ -23,6 +23,7 @@
 #include "file_load.h"
 #include "cover.h"
 #include "covermatch.h"
+#include "romext.h"
 #include "coverdl.h"
 #include "wiiu_bridge.h"
 
@@ -42,17 +43,16 @@ typedef struct
   const char *dir;   /* covers/<dir> */
   const char *name;  /* shown */
   const char *repo;  /* github.com/libretro-thumbnails/<repo> */
-  const char *exts;  /* game files, " ext " */
-} cd_system;
+} cd_system;  /* the game files: gx/utils/romext.c */
 
 static const cd_system systems[FILETYPE_MAX] =
 {
-  {"md",  "Mega Drive",    "Sega_-_Mega_Drive_-_Genesis",     " md gen smd bin zip "},
-  {"cd",  "Mega CD",       "Sega_-_Mega-CD_-_Sega_CD",        " cue chd iso "},
-  {"ms",  "Master System", "Sega_-_Master_System_-_Mark_III", " sms zip "},
-  {"gg",  "Game Gear",     "Sega_-_Game_Gear",                " gg zip "},
-  {"sg",  "SG-1000",       "Sega_-_SG-1000",                  " sg sc zip "},
-  {"32x", "32X",           "Sega_-_32X",                      " 32x zip "}
+  {"md",  "Mega Drive",    "Sega_-_Mega_Drive_-_Genesis"},
+  {"cd",  "Mega CD",       "Sega_-_Mega-CD_-_Sega_CD"},
+  {"ms",  "Master System", "Sega_-_Master_System_-_Mark_III"},
+  {"gg",  "Game Gear",     "Sega_-_Game_Gear"},
+  {"sg",  "SG-1000",       "Sega_-_SG-1000"},
+  {"32x", "32X",           "Sega_-_32X"}
 };
 
 typedef struct
@@ -132,18 +132,12 @@ static const char *file_ext(const char *name)
   return dot ? dot + 1 : "";
 }
 
-static int ext_ok(const char *name, const char *exts)
+/* bin, zip: the extension of the games of several systems */
+static int shared_ext(const char *name)
 {
-  char e[8];
-  const char *ext = file_ext(name);
-  int i;
-  size_t n = strlen(ext);
-  if (!n || (n > 4)) return 0;
-  e[0] = ' ';
-  for (i = 0; i < (int)n; i++) e[i + 1] = tolower((unsigned char)ext[i]);
-  e[n + 1] = ' ';
-  e[n + 2] = 0;
-  return strstr(exts, e) != NULL;
+  int t, n = 0;
+  for (t = 0; t < ROMEXT_SYSTEMS; t++) n += romext_match(t, name);
+  return n > 1;
 }
 
 /* games[] are full paths; the file name is after the last / */
@@ -161,14 +155,14 @@ static int already_listed(const strlist *games, const char *name)
   return 0;
 }
 
-/* a zip can be a game of any cartridge system: when the folders of two
-   systems are the same, a zip with a cover in one system is a game of that
-   system, not looked for in the others */
+/* a bin or a zip can be a game of several systems: when the folders of two
+   systems are the same, such a file with a cover in one system is a game of
+   that system, not looked for in the others */
 static int has_cover(const cd_system *sys, const char *name)
 {
   int t;
   if (gxCoverExists(sys->dir, name)) return 1;
-  if (strcasecmp(file_ext(name), "zip")) return 0;
+  if (!shared_ext(name)) return 0;
   for (t = 0; t < FILETYPE_MAX; t++)
     if (gxCoverExists(systems[t].dir, name)) return 1;
   return 0;
@@ -190,7 +184,7 @@ static void scan_dir(const char *path, int depth, const cd_system *sys, strlist 
     {
       if (depth > 0) scan_dir(full, depth - 1, sys, games);
     }
-    else if (ext_ok(e->d_name, sys->exts) &&
+    else if (romext_match((int)(sys - systems), e->d_name) &&
              !has_cover(sys, e->d_name) &&
              !already_listed(games, e->d_name))
     {

@@ -477,6 +477,9 @@ static gui_item items_video[] =
   {NULL,NULL,"Auto Crop: OFF",              "Crop black borders around the game picture",        56,132,276,48},
   {NULL,NULL,"Crop Scaling: SMOOTH",        "How the cropped picture is enlarged",               56,132,276,48},
   {NULL,NULL,"Bezel: OFF",                  "PNG frame around the game (480i/480p)",             56,132,276,48},
+#ifdef HW_WUP
+  {NULL,NULL,"Scanlines: OFF",              "Dark lines between the lines of the game (CRT look)",56,132,276,48},
+#endif
   {NULL,NULL,"LCD Ghosting Filter: OFF",    "Enable/Disable software LCD image persistence",     56,132,276,48},
   {NULL,NULL,"NTSC Filter: COMPOSITE",      "Enable/Disable software NTSC filtering",            56,132,276,48},
   {NULL,NULL,"NTSC Sharpness: 0.0",         "Adjust edge contrast enhancement/blurring",         56,132,276,48},
@@ -513,6 +516,7 @@ static gui_item items_prefs[] =
 #endif
 #ifdef HW_WUP
   {NULL,NULL,"Download Covers",         "Get the missing covers from web",                 56,132,276,48},
+  {NULL,NULL,"Show All Files: ON",      "OFF: only the game files of each system",         56,132,276,48},
 #endif
 };
 
@@ -906,7 +910,8 @@ static void prefmenu ()
   sprintf (items[14].text, "Wiimote Calibration: %s", ((config.calx * config.caly) != 0) ? "MANUAL":"AUTO");
   sprintf (items[14].comment, "%s", ((config.calx * config.caly) != 0) ? "Reset default Wii remote pointer calibration":"Calibrate Wii remote pointer");
 #ifdef HW_WUP
-  m->max_items = 16;
+  sprintf (items[16].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
+  m->max_items = 17;
 #else
   m->max_items = 15;
 #endif
@@ -1104,6 +1109,11 @@ static void prefmenu ()
 #ifdef HW_WUP
       case 15:   /*** Download Covers ***/
         coverdl_run();
+        break;
+
+      case 16:   /*** Show All Files: every file in the ROM browser, or the game files of the system ***/
+        config.game_files_only ^= 1;
+        sprintf (items[16].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
         break;
 #endif
 
@@ -2238,9 +2248,14 @@ static void systemmenu ()
  * Video Settings menu
  *
  ****************************************************************************/
-/* AUTOCROP_ITEM, AUTOCROP_SCALE_ITEM and BEZEL_ITEM are the lines just before VI_OFFSET */
+/* AUTOCROP_ITEM, AUTOCROP_SCALE_ITEM, BEZEL_ITEM (and SCANLINES_ITEM on the
+   Wii U) are the lines just before VI_OFFSET */
 #ifdef HW_RVL
+#ifdef HW_WUP
+#define VI_OFFSET 11
+#else
 #define VI_OFFSET 10
+#endif
 static void update_gamma(void)
 {
   VIDEO_SetGamma((int)(config.gamma * 10.0));
@@ -2249,9 +2264,24 @@ static void update_gamma(void)
 #else
 #define VI_OFFSET 8
 #endif
+#ifdef HW_WUP
+#define AUTOCROP_ITEM (VI_OFFSET - 4)
+#define AUTOCROP_SCALE_ITEM (VI_OFFSET - 3)
+#define BEZEL_ITEM (VI_OFFSET - 2)
+#define SCANLINES_ITEM (VI_OFFSET - 1)
+
+static void scanlines_text(gui_item *item)
+{
+  if (config.scanlines)
+    sprintf(item->text, "Scanlines: %d%%", config.scanlines * 25);
+  else
+    sprintf(item->text, "Scanlines: OFF");
+}
+#else
 #define AUTOCROP_ITEM (VI_OFFSET - 3)
 #define AUTOCROP_SCALE_ITEM (VI_OFFSET - 2)
 #define BEZEL_ITEM (VI_OFFSET - 1)
+#endif
 
 static void autocrop_text(gui_item *item)
 {
@@ -2383,6 +2413,9 @@ static void videomenu ()
   autocrop_text(&items[AUTOCROP_ITEM]);
   autocrop_scale_text(&items[AUTOCROP_SCALE_ITEM]);
   bezel_text(&items[BEZEL_ITEM]);
+#ifdef HW_WUP
+  scanlines_text(&items[SCANLINES_ITEM]);
+#endif
 
   /* the PNG files in /genplusultimate/bezels */
   char (*bezel_names)[BEZEL_NAME_MAX] = malloc(MAX_BEZELS * BEZEL_NAME_MAX);
@@ -2596,6 +2629,15 @@ static void videomenu ()
         bezel_text(&items[BEZEL_ITEM]);
         break;
       }
+
+#ifdef HW_WUP
+      case SCANLINES_ITEM: /*** scanlines: OFF, 25%, 50%, 75% ***/
+      {
+        config.scanlines = (config.scanlines + 1) % 4;
+        scanlines_text(&items[SCANLINES_ITEM]);
+        break;
+      }
+#endif
 
       case VI_OFFSET: /*** LCD filter (soft) ***/
       {

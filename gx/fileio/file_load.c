@@ -44,6 +44,7 @@
 #include "filesel.h"
 #include "file_slot.h"
 #include "pico32x.h"
+#include "romext.h"
 
 #include <errno.h>
 #include <sys/stat.h>
@@ -148,6 +149,12 @@ static int deviceType = -1;
 
 /* current file type */
 static int fileType = -1;
+
+#ifdef HW_WUP
+/* the system of the list being read (FILETYPE_*), -1 for every file (System
+   ROM selection): only its game files are shown with Show All Files OFF */
+static int listType = -1;
+#endif
 
 /* DVD interface status flags */
 static u8 dvdInited = 0;
@@ -312,6 +319,13 @@ int ParseDirectory(void)
     }
 
     /* filter entries */
+#ifdef HW_WUP
+    if ((entry->d_type != DT_DIR) && config.game_files_only && (listType >= 0) &&
+        !romext_match(listType, entry->d_name))
+    {
+      continue;
+    }
+#endif
     if ((entry->d_name[0] != '.') 
        && strncasecmp(".wav", &entry->d_name[strlen(entry->d_name) - 4], 4) 
        && strncasecmp(".ogg", &entry->d_name[strlen(entry->d_name) - 4], 4) 
@@ -566,6 +580,10 @@ int OpenDirectory(int device, int type)
         closedir(dir);
       }
     }
+
+#ifdef HW_WUP
+    listType = (type < FILETYPE_MAX) ? type : -1;
+#endif
 
     /* System ROM selection */
     if (type >= FILETYPE_MAX)
