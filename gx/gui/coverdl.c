@@ -568,7 +568,7 @@ void coverdl_run(void)
   else
     snprintf(msg, sizeof(msg), "Saved %d, not found %d", saved, missing);
   if (limit && !saved)
-    strcpy(msg, "GitHub limit reached, try later");
+    strcpy(msg, "Limit reached, try later");
   fit_text(msg, 18);
   GUI_WaitPrompt(stop ? "Download Covers: Stopped" : "Download Covers", msg);
 }
