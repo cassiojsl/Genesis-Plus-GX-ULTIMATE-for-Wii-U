@@ -6,10 +6,13 @@
  *  For each system, the games without a cover in the last folder the ROM
  *  browser used (SD card and USB drive, two levels of subfolders) get the box
  *  art of the libretro-thumbnails repository of the system on GitHub, saved as
- *  covers/<system>/<game>.png. The list of the box arts comes from the GitHub
- *  API (two requests per system, 60 an hour without an account) and is kept in
- *  covers/.cache/<system>.idx for when GitHub refuses. Which box art is the one
- *  of a game is chosen in gx/utils/covermatch.c.
+ *  covers/<system>/<game>.png. The box art is first downloaded straight by the
+ *  name of the file (a No-Intro name is the name of its box art). Only for the
+ *  games not found that way, the list of the box arts comes from the GitHub
+ *  API (two requests per system, 60 an hour without an account; kept in
+ *  covers/.cache/<system>.idx for when GitHub refuses), and which box art is
+ *  the one of a game is chosen in gx/utils/covermatch.c. Every download and
+ *  its result go to covers/download.log.
  ****************************************************************************/
 
 #ifdef HW_WUP
@@ -509,6 +512,24 @@ static int download_cover(const cd_system *sys, const char *thumb, const char *r
  * Options > Menu > Download Covers
  ****************************************************************************/
 
+/* the cover of a game file by its name: "<name without extension>.png" */
+static void file_thumb(const char *rom, char *thumb, size_t size)
+{
+  char name[512];
+  const char *dot = strrchr(rom, '.');
+  snprintf(name, sizeof(name), "%.*s", dot ? (int)(dot - rom) : (int)strlen(rom), rom);
+  cm_thumb_name(name, thumb, size);
+}
+
+static void progress(int i, int n, const char *rom)
+{
+  char msg[128];
+  snprintf(msg, sizeof(msg), "(%d/%d) %s", i, n, rom);
+  if (strlen(msg) > 60) strcpy(msg + 57, "...");
+  fit_text(msg, 18);
+  GUI_MsgBoxUpdate(NULL, msg);
+}
+
 void coverdl_run(void)
 {
   int type, saved = 0, missing = 0, errors = 0, limit = 0, stop = 0, total = 0;
@@ -541,7 +562,7 @@ void coverdl_run(void)
     const cd_system *sys = &systems[type];
     strlist games = {0}, names = {0};
     char **keys = NULL;
-    int device, i, got;
+    int device, i, got, left;
 
     snprintf(title, sizeof(title), "Covers: %s", sys->name);
     GUI_MsgBoxUpdate(title, "Looking for games...");
@@ -557,46 +578,13 @@ void coverdl_run(void)
     if (!games.count) continue;
     total += games.count;
 
-    GUI_MsgBoxUpdate(title, "Getting the list of covers...");
-    got = index_fetch(sys, &names);
-    if (got > 0)
-    {
-      index_save(sys, &names);
-    }
-    else
-    {
-      if (!got) limit = 1;
-      list_free(&names);
-      if (index_load(sys, &names))
-        dl_log("  list: %d covers saved before", names.count);
-      else
-        dl_log("  no list: the covers are looked for by the file names only");
-    }
-
-    /* without a list, the games are looked for by their names (No-Intro) */
-    if (names.count)
-    {
-      keys = malloc(names.count * sizeof(char *));
-      if (!keys)
-      {
-        errors += games.count;
-        list_free(&games);
-        list_free(&names);
-        continue;
-      }
-      for (i = 0; i < names.count; i++)
-      {
-        char key[256];
-        cm_title_key(names.items[i], 0, key, sizeof(key));
-        keys[i] = strdup(key);
-        if (!keys[i]) keys[i] = strdup("");
-      }
-    }
-
+    /* 1. straight by the file name: a No-Intro name is the name of its
+       cover, no list needed */
+    left = 0;
     for (i = 0; i < games.count; i++)
     {
       const char *rom = base_name(games.items[i]);
-      char header[64], thumb[512];
+      char thumb[512];
       int r;
 
       if (cancelled())
@@ -604,44 +592,93 @@ void coverdl_run(void)
         stop = 1;
         break;
       }
+      progress(i + 1, games.count, rom);
 
-      snprintf(msg, sizeof(msg), "(%d/%d) %s", i + 1, games.count, rom);
-      if (strlen(msg) > 60) strcpy(msg + 57, "...");
-      fit_text(msg, 18);
-      GUI_MsgBoxUpdate(NULL, msg);
-
-      if (names.count)
+      file_thumb(rom, thumb, sizeof(thumb));
+      dl_log("%s: %s", rom, thumb);
+      r = download_cover(sys, thumb, rom);
+      if (r == 0)
       {
-        int m = cm_match(rom, header_title(games.items[i], header, sizeof(header)) ? header : NULL,
-                         (const char *const *)names.items, (const char *const *)keys, names.count);
-        if (m < 0)
-        {
-          dl_log("%s: no cover with this name or title", rom);
-          missing++;
-          continue;
-        }
-        snprintf(thumb, sizeof(thumb), "%s", names.items[m]);
+        left++;  /* looked for again in the list */
+        continue;
+      }
+      if (r > 0) saved++;
+      else errors++;
+      free(games.items[i]);
+      games.items[i] = NULL;
+    }
+
+    /* 2. the others (GoodTools names, a name of their own): the list of the
+       covers, compared by title and by the title in the game's header */
+    if (left && !stop)
+    {
+      GUI_MsgBoxUpdate(title, "Getting the list of covers...");
+      got = index_fetch(sys, &names);
+      if (got > 0)
+      {
+        index_save(sys, &names);
       }
       else
       {
-        char name[512];
-        const char *dot = strrchr(rom, '.');
-        snprintf(name, sizeof(name), "%.*s", dot ? (int)(dot - rom) : (int)strlen(rom), rom);
-        cm_thumb_name(name, thumb, sizeof(thumb));
+        if (!got) limit = 1;
+        list_free(&names);
+        if (index_load(sys, &names))
+          dl_log("  list: %d covers saved before", names.count);
+        else
+          dl_log("  no list of the covers: %d games not found", left);
       }
 
-      dl_log("%s: %s", rom, thumb);
-      r = download_cover(sys, thumb, rom);
-      if (r > 0) saved++;
-      else if (r == 0) missing++;
-      else errors++;
+      if (names.count && (keys = malloc(names.count * sizeof(char *))))
+      {
+        int n = 0;
+        for (i = 0; i < names.count; i++)
+        {
+          char key[256];
+          cm_title_key(names.items[i], 0, key, sizeof(key));
+          keys[i] = strdup(key);
+          if (!keys[i]) keys[i] = strdup("");
+        }
+
+        for (i = 0; (i < games.count) && !stop; i++)
+        {
+          const char *rom;
+          char header[64], thumb[512];
+          int m, r;
+
+          if (!games.items[i]) continue;
+          if (cancelled())
+          {
+            stop = 1;
+            break;
+          }
+          rom = base_name(games.items[i]);
+          progress(++n, left, rom);
+
+          m = cm_match(rom, header_title(games.items[i], header, sizeof(header)) ? header : NULL,
+                       (const char *const *)names.items, (const char *const *)keys, names.count);
+          file_thumb(rom, thumb, sizeof(thumb));
+          if ((m < 0) || !strcmp(names.items[m], thumb))
+          {
+            dl_log("%s: no cover with this name or title", rom);
+            missing++;
+            continue;
+          }
+          dl_log("%s: %s", rom, names.items[m]);
+          r = download_cover(sys, names.items[m], rom);
+          if (r > 0) saved++;
+          else if (r == 0) missing++;
+          else errors++;
+        }
+
+        for (i = 0; i < names.count; i++) free(keys[i]);
+        free(keys);
+      }
+      else
+      {
+        missing += left;
+      }
     }
 
-    if (keys)
-    {
-      for (i = 0; i < names.count; i++) free(keys[i]);
-      free(keys);
-    }
     list_free(&names);
     list_free(&games);
   }
