@@ -187,6 +187,16 @@ static void scan_dir(const char *path, int depth, const cd_system *sys, strlist 
   closedir(dir);
 }
 
+/* "sd:/", "usb:/": the whole card or drive, with the games of other consoles
+   and anything else in the same formats (cue, chd, zip): not looked at */
+static int is_root(const char *dir)
+{
+  const char *colon = strchr(dir, ':');
+  const char *p = colon ? colon + 1 : dir;
+  while (*p == '/') p++;
+  return *p == 0;
+}
+
 /****************************************************************************
  * The title in the game's header
  ****************************************************************************/
@@ -532,7 +542,7 @@ static void progress(int i, int n, const char *rom)
 
 void coverdl_run(void)
 {
-  int type, saved = 0, missing = 0, errors = 0, limit = 0, stop = 0, total = 0;
+  int type, saved = 0, missing = 0, errors = 0, limit = 0, stop = 0, total = 0, folders = 0;
   char title[64], msg[128], path[MAXPATHLEN];
   time_t now;
 
@@ -571,10 +581,14 @@ void coverdl_run(void)
     for (device = TYPE_SD; device <= TYPE_USB; device++)
     {
       const char *dir = CONFIG_LASTDIR(type, device);
-      if (dir[0]) scan_dir(dir, CD_SCAN_DEPTH, sys, &games);
+      if (dir[0] && !is_root(dir))
+      {
+        scan_dir(dir, CD_SCAN_DEPTH, sys, &games);
+        folders++;
+      }
     }
-    dl_log("%s: %d games without a cover (folders \"%s\", \"%s\")", sys->name, games.count,
-           CONFIG_LASTDIR(type, TYPE_SD), CONFIG_LASTDIR(type, TYPE_USB));
+    dl_log("%s: %d games without a cover (folders \"%s\", \"%s\"; the root of a device is not looked at)",
+           sys->name, games.count, CONFIG_LASTDIR(type, TYPE_SD), CONFIG_LASTDIR(type, TYPE_USB));
     if (!games.count) continue;
     total += games.count;
 
@@ -689,7 +703,7 @@ void coverdl_run(void)
 
   if (!total && !stop)
   {
-    GUI_WaitPrompt("Download Covers", "All the games have a cover");
+    GUI_WaitPrompt("Download Covers", folders ? "All the games have a cover" : "Load a game of each system first");
     return;
   }
   if (errors)
