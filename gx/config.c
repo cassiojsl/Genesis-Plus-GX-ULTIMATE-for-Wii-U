@@ -176,7 +176,7 @@ static int config_load(void)
     }
     if ((size <= (long)offsetof(t_config, game_files_only)) || (config.game_files_only > 1))
     {
-      config.game_files_only = 0;  /* Show All Files: ON */
+      config.game_files_only = 1;  /* Show All Files: OFF */
     }
     /* 32X settings: the defaults set before for older files, else checked */
     pico32x_config_check();
@@ -278,7 +278,7 @@ void config_default(void)
   config.z80_auto_overclock = 0;
   config.l_place = 0;
   config.scanlines = 0;
-  config.game_files_only = 0;  /* Show All Files: ON */
+  config.game_files_only = 1;  /* Show All Files: OFF */
 
   /* video options */
   config.xshift   = 0;

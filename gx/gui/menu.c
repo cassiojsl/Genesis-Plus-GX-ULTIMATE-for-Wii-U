@@ -521,7 +521,7 @@ static gui_item items_prefs[] =
 #endif
 #ifdef HW_WUP
   {NULL,NULL,"Download Covers",         "Get the missing covers from web",                 56,132,276,48},
-  {NULL,NULL,"Show All Files: ON",      "OFF: only the game files of each system",         56,132,276,48},
+  {NULL,NULL,"Show All Files: OFF",     "OFF: only the game files of each system",         56,132,276,48},
 #endif
 };
 
