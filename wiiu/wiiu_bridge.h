@@ -63,6 +63,7 @@ int wiiu_usb_last_error(void);
 int wiiu_net_init(void);
 void wiiu_net_exit(void);
 int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max);
+const char *wiiu_net_error(void); /* why the last wiiu_net_get failed */
 void wiiu_usb_unmount(void);
 
 /* threads (libogc LWP), on the core of the main thread */

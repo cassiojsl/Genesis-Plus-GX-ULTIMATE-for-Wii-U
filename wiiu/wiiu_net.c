@@ -15,6 +15,12 @@
 #include "cacert_pem.h"
 
 static int net_state; /* 0: not tried, 1: ready, -1: no network */
+static char net_error[160]; /* why the last download failed */
+
+const char *wiiu_net_error(void)
+{
+  return net_error;
+}
 
 int wiiu_net_init(void)
 {
@@ -73,14 +79,24 @@ int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
   CURLcode res;
   long code = 0;
   struct curl_blob ca;
+  char errbuf[CURL_ERROR_SIZE];
   net_buf b = {NULL, 0, max, 0};
 
   *data = NULL;
   *len = 0;
-  if (!wiiu_net_init()) return -1;
+  net_error[0] = 0;
+  if (!wiiu_net_init())
+  {
+    strcpy(net_error, "no network connection");
+    return -1;
+  }
 
   c = curl_easy_init();
-  if (!c) return -1;
+  if (!c)
+  {
+    strcpy(net_error, "curl_easy_init failed");
+    return -1;
+  }
 
   ca.data = (void *)cacert_pem;
   ca.len = cacert_pem_size;
@@ -96,6 +112,8 @@ int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
   curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_data);
   curl_easy_setopt(c, CURLOPT_WRITEDATA, &b);
   curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
+  errbuf[0] = 0;
 
   res = curl_easy_perform(c);
   curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
@@ -104,7 +122,10 @@ int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
   if ((res != CURLE_OK) || (code != 200))
   {
     if (res != CURLE_OK)
-      wiiu_log("download: %s: %s", url, curl_easy_strerror(res));
+      snprintf(net_error, sizeof(net_error), "curl %d: %s", (int)res, errbuf[0] ? errbuf : curl_easy_strerror(res));
+    else
+      snprintf(net_error, sizeof(net_error), "HTTP %ld", code);
+    wiiu_log("download: %s: %s", url, net_error);
     free(b.data);
     /* the HTTP status (404: no such file), or -1 for a network error */
     return (res == CURLE_OK) ? (int)code : -1;

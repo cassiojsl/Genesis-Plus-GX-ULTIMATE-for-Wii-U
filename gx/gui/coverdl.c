@@ -26,6 +26,8 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <ctype.h>
+#include <stdarg.h>
+#include <time.h>
 
 #define CD_MAX_GAMES  4000         /* games looked at for a system */
 #define CD_MAX_INDEX  (8 << 20)    /* answer of the GitHub API */
@@ -95,6 +97,26 @@ static void fit_text(char *s, int size)
 static int cancelled(void)
 {
   return (m_input.keys & PAD_BUTTON_B) != 0;
+}
+
+/* covers/download.log: what was looked for and why it failed */
+static FILE *dl_log_file;
+static char dl_first_error[160];
+
+static void dl_log(const char *fmt, ...)
+{
+  va_list ap;
+  if (!dl_log_file) return;
+  va_start(ap, fmt);
+  vfprintf(dl_log_file, fmt, ap);
+  va_end(ap);
+  fputc('\n', dl_log_file);
+  fflush(dl_log_file);
+}
+
+static void dl_error(const char *what)
+{
+  if (!dl_first_error[0]) snprintf(dl_first_error, sizeof(dl_first_error), "%s", what);
 }
 
 /****************************************************************************
@@ -332,6 +354,8 @@ static int index_fetch(const cd_system *sys, strlist *names)
   code = wiiu_net_get(url, &data, &len, CD_MAX_INDEX);
   if (code != 200)
   {
+    dl_log("  list %s: %s", url, wiiu_net_error());
+    dl_error(wiiu_net_error());
     free(data);
     return ((code == 403) || (code == 429)) ? 0 : -1;
   }
@@ -346,13 +370,20 @@ static int index_fetch(const cd_system *sys, strlist *names)
     }
   }
   free(data);
-  if (!sha[0]) return -1;
+  if (!sha[0])
+  {
+    dl_log("  list %s: no Named_Boxarts folder (%u bytes)", url, (unsigned)len);
+    dl_error("list of covers: no Named_Boxarts");
+    return -1;
+  }
 
   /* the box arts */
   snprintf(url, sizeof(url), "https://api.github.com/repos/libretro-thumbnails/%s/git/trees/%s", sys->repo, sha);
   code = wiiu_net_get(url, &data, &len, CD_MAX_INDEX);
   if (code != 200)
   {
+    dl_log("  list %s: %s", url, wiiu_net_error());
+    dl_error(wiiu_net_error());
     free(data);
     return ((code == 403) || (code == 429)) ? 0 : -1;
   }
@@ -367,6 +398,7 @@ static int index_fetch(const cd_system *sys, strlist *names)
     }
   }
   free(data);
+  dl_log("  list: %d covers (%u bytes)", names->count, (unsigned)len);
   return (names->count > 0) ? 1 : -1;
 }
 
@@ -428,12 +460,28 @@ static int download_cover(const cd_system *sys, const char *thumb, const char *r
 
   if ((code != 200) || !is_png(data, len))
   {
+    if (code == 200)
+    {
+      dl_log("  %s: not a PNG (%u bytes)", url, (unsigned)len);
+      dl_error("the answer is not a PNG");
+    }
+    else if (code != 404)
+    {
+      dl_log("  %s: %s", url, wiiu_net_error());
+      dl_error(wiiu_net_error());
+    }
+    else
+    {
+      dl_log("  %s: not found", url);
+    }
     free(data);
     return (code == 404) ? 0 : -1;
   }
 
   if (!cover_path_ext(path, sizeof(path), DEFAULT_PATH, sys->dir, rom_name, "png"))
   {
+    dl_log("  path too long for %s", rom_name);
+    dl_error("path of the cover too long");
     free(data);
     return -1;
   }
@@ -445,6 +493,15 @@ static int download_cover(const cd_system *sys, const char *thumb, const char *r
     if (!ok) remove(path);
   }
   free(data);
+  if (ok)
+  {
+    dl_log("  saved %s (%u bytes)", path, (unsigned)len);
+  }
+  else
+  {
+    dl_log("  cannot write %s", path);
+    dl_error("cannot write the cover file");
+  }
   return ok ? 1 : -1;
 }
 
@@ -455,14 +512,24 @@ static int download_cover(const cd_system *sys, const char *thumb, const char *r
 void coverdl_run(void)
 {
   int type, saved = 0, missing = 0, errors = 0, limit = 0, stop = 0, total = 0;
-  char title[64], msg[128];
+  char title[64], msg[128], path[MAXPATHLEN];
+  time_t now;
 
   if (!GUI_WaitConfirm("Download Covers", "Get missing covers from web?"))
     return;
 
+  snprintf(path, sizeof(path), "%s/covers/download.log", DEFAULT_PATH);
+  dl_log_file = fopen(path, "w");
+  dl_first_error[0] = 0;
+  now = time(NULL);
+  dl_log("Download Covers, console clock %s", asctime(localtime(&now)));
+
   GUI_MsgBoxOpen("Download Covers", "Connecting...", 1);
   if (!wiiu_net_init())
   {
+    dl_log("no network connection");
+    if (dl_log_file) fclose(dl_log_file);
+    dl_log_file = NULL;
     GUI_WaitPrompt("Download Covers", "No network connection");
     return;
   }
@@ -485,6 +552,8 @@ void coverdl_run(void)
       const char *dir = CONFIG_LASTDIR(type, device);
       if (dir[0]) scan_dir(dir, CD_SCAN_DEPTH, sys, &games);
     }
+    dl_log("%s: %d games without a cover (folders \"%s\", \"%s\")", sys->name, games.count,
+           CONFIG_LASTDIR(type, TYPE_SD), CONFIG_LASTDIR(type, TYPE_USB));
     if (!games.count) continue;
     total += games.count;
 
@@ -498,35 +567,37 @@ void coverdl_run(void)
     {
       if (!got) limit = 1;
       list_free(&names);
-      if (!index_load(sys, &names))
+      if (index_load(sys, &names))
+        dl_log("  list: %d covers saved before", names.count);
+      else
+        dl_log("  no list: the covers are looked for by the file names only");
+    }
+
+    /* without a list, the games are looked for by their names (No-Intro) */
+    if (names.count)
+    {
+      keys = malloc(names.count * sizeof(char *));
+      if (!keys)
       {
         errors += games.count;
         list_free(&games);
+        list_free(&names);
         continue;
       }
-    }
-
-    keys = malloc(names.count * sizeof(char *));
-    if (!keys)
-    {
-      errors += games.count;
-      list_free(&games);
-      list_free(&names);
-      continue;
-    }
-    for (i = 0; i < names.count; i++)
-    {
-      char key[256];
-      cm_title_key(names.items[i], 0, key, sizeof(key));
-      keys[i] = strdup(key);
-      if (!keys[i]) keys[i] = strdup("");
+      for (i = 0; i < names.count; i++)
+      {
+        char key[256];
+        cm_title_key(names.items[i], 0, key, sizeof(key));
+        keys[i] = strdup(key);
+        if (!keys[i]) keys[i] = strdup("");
+      }
     }
 
     for (i = 0; i < games.count; i++)
     {
       const char *rom = base_name(games.items[i]);
-      char header[64];
-      int m, r;
+      char header[64], thumb[512];
+      int r;
 
       if (cancelled())
       {
@@ -539,24 +610,45 @@ void coverdl_run(void)
       fit_text(msg, 18);
       GUI_MsgBoxUpdate(NULL, msg);
 
-      m = cm_match(rom, header_title(games.items[i], header, sizeof(header)) ? header : NULL,
-                   (const char *const *)names.items, (const char *const *)keys, names.count);
-      if (m < 0)
+      if (names.count)
       {
-        missing++;
-        continue;
+        int m = cm_match(rom, header_title(games.items[i], header, sizeof(header)) ? header : NULL,
+                         (const char *const *)names.items, (const char *const *)keys, names.count);
+        if (m < 0)
+        {
+          dl_log("%s: no cover with this name or title", rom);
+          missing++;
+          continue;
+        }
+        snprintf(thumb, sizeof(thumb), "%s", names.items[m]);
       }
-      r = download_cover(sys, names.items[m], rom);
+      else
+      {
+        char name[512];
+        const char *dot = strrchr(rom, '.');
+        snprintf(name, sizeof(name), "%.*s", dot ? (int)(dot - rom) : (int)strlen(rom), rom);
+        cm_thumb_name(name, thumb, sizeof(thumb));
+      }
+
+      dl_log("%s: %s", rom, thumb);
+      r = download_cover(sys, thumb, rom);
       if (r > 0) saved++;
       else if (r == 0) missing++;
       else errors++;
     }
 
-    for (i = 0; i < names.count; i++) free(keys[i]);
-    free(keys);
+    if (keys)
+    {
+      for (i = 0; i < names.count; i++) free(keys[i]);
+      free(keys);
+    }
     list_free(&names);
     list_free(&games);
   }
+
+  dl_log("saved %d, not found %d, errors %d%s", saved, missing, errors, stop ? ", stopped" : "");
+  if (dl_log_file) fclose(dl_log_file);
+  dl_log_file = NULL;
 
   if (!total && !stop)
   {
@@ -571,6 +663,14 @@ void coverdl_run(void)
     strcpy(msg, "Limit reached, try later");
   fit_text(msg, 18);
   GUI_WaitPrompt(stop ? "Download Covers: Stopped" : "Download Covers", msg);
+
+  /* the reason of the errors (the details are in covers/download.log) */
+  if (errors && dl_first_error[0])
+  {
+    snprintf(msg, sizeof(msg), "%.100s", dl_first_error);
+    fit_text(msg, 18);
+    GUI_WaitPrompt("Download Covers: Error", msg);
+  }
 }
 
 #endif
