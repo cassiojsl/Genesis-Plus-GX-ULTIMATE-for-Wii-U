@@ -4600,7 +4600,11 @@ static void exitmenu(void)
     "Return to Loader",
   };
 
-#ifdef HW_RVL
+#ifdef HW_WUP
+  /* the version of the Wii U port; VERSION is the one of the Wii version */
+  sprintf(title, "Genesis Plus GX ULTIMATE %s", WIIU_VERSION);
+  sprintf(infos, "Wii U (from the Wii version %s)", VERSION + strlen("Genesis Plus GX ULTIMATE "));
+#elif defined(HW_RVL)
   extern u8 __Arena2Lo[];
   /* the name is too long to also have the IOS in the title */
   sprintf(title, "%s", VERSION);
