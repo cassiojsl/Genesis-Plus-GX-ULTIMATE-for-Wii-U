@@ -48,6 +48,16 @@
 #define DEFAULT_PATH  "/genplusultimate"
 #endif
 
+#ifdef HW_WUP
+/* where the saves folder is: DEFAULT_PATH on the SD card, or on the USB drive
+   with the Saves Device setting on USB */
+extern const char *saves_base(void);
+extern void saves_base_reset(void);
+#define SAVES_BASE saves_base()
+#else
+#define SAVES_BASE DEFAULT_PATH
+#endif
+
 /*************************************************/
 /* required by Genesis Plus GX core              */
 /*************************************************/
@@ -84,6 +94,10 @@
 /*************************************************/
 
 #define VERSION "Genesis Plus GX ULTIMATE 1.2.2" /* based on Genesis Plus GX 1.7.5 */
+#ifdef HW_WUP
+/* the version of the Wii U port (its releases: wiiu-v<version>) */
+#define WIIU_VERSION "1.0.2"
+#endif
 
 #define VIDEO_WAIT    0x01
 #define AUDIO_WAIT    0x02

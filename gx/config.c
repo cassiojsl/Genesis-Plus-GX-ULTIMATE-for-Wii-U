@@ -48,6 +48,9 @@
 #include "file_load.h"
 #include "autocrop.h"
 #include "bezel.h"
+#ifdef HW_WUP
+#include "browsedev.h"
+#endif
 
 /* Auto Crop of a new config: FIT on the Wii U (16:9 screen), OFF on the Wii */
 #ifdef HW_WUP
@@ -76,6 +79,8 @@
 #define CONFIG_SIZE_BEFORE_32X_SETTINGS ((offsetof(t_config, p32x_msh2) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_32X_FRAMESKIP ((offsetof(t_config, p32x_frameskip) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_Z80_AUTO_OC ((offsetof(t_config, z80_auto_overclock) + 3) & ~3)
+#define CONFIG_SIZE_BEFORE_PLACE ((offsetof(t_config, l_place) + 3) & ~3)
+#define CONFIG_SIZE_BEFORE_SCANLINES ((offsetof(t_config, scanlines) + 3) & ~3)
 
 t_config config;
 
@@ -93,7 +98,8 @@ static int config_load(void)
     if ((size != sizeof(config)) && (size != CONFIG_SIZE_BEFORE_AUTOCROP) && (size != CONFIG_SIZE_BEFORE_AUTOCROP_SCALE) &&
         (size != CONFIG_SIZE_BEFORE_BEZEL) && (size != CONFIG_SIZE_BEFORE_MUSIC) && (size != CONFIG_SIZE_BEFORE_32X) &&
         (size != CONFIG_SIZE_BEFORE_32X_SETTINGS) && (size != CONFIG_SIZE_BEFORE_32X_FRAMESKIP) &&
-        (size != CONFIG_SIZE_BEFORE_Z80_AUTO_OC))
+        (size != CONFIG_SIZE_BEFORE_Z80_AUTO_OC) && (size != CONFIG_SIZE_BEFORE_PLACE) &&
+        (size != CONFIG_SIZE_BEFORE_SCANLINES))
     {
       fclose(fp);
       return 0;
@@ -160,6 +166,18 @@ static int config_load(void)
     {
       config.z80_auto_overclock = 0;
     }
+    if ((size <= (long)offsetof(t_config, l_place)) || (config.l_place > 1))
+    {
+      config.l_place = 0;  /* the SD card */
+    }
+    if ((size <= (long)offsetof(t_config, scanlines)) || (config.scanlines > 3))
+    {
+      config.scanlines = 0;
+    }
+    if ((size <= (long)offsetof(t_config, game_files_only)) || (config.game_files_only > 1))
+    {
+      config.game_files_only = 1;  /* Show All Files: OFF */
+    }
     /* 32X settings: the defaults set before for older files, else checked */
     pico32x_config_check();
 
@@ -173,6 +191,14 @@ static int config_load(void)
       if (!strncmp(config.lastdir_32x[TYPE_USB], "usb:" DEFAULT_PATH, strlen("usb:" DEFAULT_PATH)))
         strcpy(config.lastdir_32x[TYPE_USB], USB_ROMS_DIR);
     }
+
+    /* a ROM Load Device value that is not SD, USB or SD + USB becomes SD */
+    if (!bd_valid(config.l_device))
+      config.l_device = TYPE_SD;
+
+    /* Saves Device: SD or USB */
+    if (config.s_device > 1)
+      config.s_device = 0;
 #endif
 
     /* MODE on the same button as C (L and R of the 6-button USB pads were C) */
@@ -194,8 +220,15 @@ void config_save(void)
     gamesettings_save();
     gamesettings_begin_global_save();
 
-    /* write file */
-    fwrite(&config, sizeof(config), 1, fp);
+    /* write file: the configured controllers, not the ones that replaced
+       them in this run (gx_input_FindDevices) */
+    {
+      t_input_config keep[MAX_INPUTS];
+      memcpy(keep, config.input, sizeof(keep));
+      gx_input_Unsubstitute(0);
+      fwrite(&config, sizeof(config), 1, fp);
+      memcpy(config.input, keep, sizeof(keep));
+    }
     fclose(fp);
 
     gamesettings_end_global_save();
@@ -243,6 +276,9 @@ void config_default(void)
   config.s68k_auto_overclock = 0;
   config.z80_overclock  = 1.0;
   config.z80_auto_overclock = 0;
+  config.l_place = 0;
+  config.scanlines = 0;
+  config.game_files_only = 1;  /* Show All Files: OFF */
 
   /* video options */
   config.xshift   = 0;

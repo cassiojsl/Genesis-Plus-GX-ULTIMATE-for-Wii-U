@@ -44,9 +44,15 @@
 #include "filesel.h"
 #include "file_slot.h"
 #include "pico32x.h"
+#include "romext.h"
 
 #include <errno.h>
+#include <sys/stat.h>
 #include <iso9660.h>
+#ifdef HW_WUP
+#include "wiiu_bridge.h"
+#include "browsedev.h"
+#endif
 #ifdef HW_RVL
 #include <di/di.h>
 #else
@@ -57,7 +63,73 @@ char rom_filename[256];
 
 /* device root directories */
 #ifdef HW_RVL
+#ifdef HW_WUP
 static const char rootdir[TYPE_RECENT][10] = {"sd:/","usb:/","dvd:/"};
+
+/* the place of the ROM browser: -1 until the device button moves it */
+static int browse_device = -1;
+
+int browse_device_get(void)
+{
+  if (!bd_is_cycling(config.l_device))
+    return bd_start(config.l_device);
+  if (browse_device < 0)
+  {
+    /* SD + USB: the place used last time (config.l_place), the USB drive
+       only if it can be read now */
+    browse_device = TYPE_SD;
+    if ((config.l_place == TYPE_USB) && wiiu_usb_mount())
+      browse_device = TYPE_USB;
+  }
+  return browse_device;
+}
+
+void browse_device_set(int device)
+{
+  browse_device = device;
+  if ((device == TYPE_SD) || (device == TYPE_USB))
+    config.l_place = device;  /* saved with the settings */
+}
+
+/* the saves folder: on the SD card, or on the FAT32 USB drive with the Saves
+   Device setting on USB (s_device 1). If the drive is not there the SD card is used. */
+static int usb_saves_state = 0;  /* 0 not tried, 1 ready, 2 not available */
+
+void saves_base_reset(void)
+{
+  usb_saves_state = 0;
+}
+
+const char *saves_base(void)
+{
+  static const char *const dirs[] = {"", "/wiiu", "/wiiu/apps", DEFAULT_PATH, DEFAULT_PATH "/saves",
+                                     DEFAULT_PATH "/saves/md", DEFAULT_PATH "/saves/ms", DEFAULT_PATH "/saves/gg",
+                                     DEFAULT_PATH "/saves/sg", DEFAULT_PATH "/saves/32x", DEFAULT_PATH "/saves/cd"};
+  if (config.s_device != 1)
+    return DEFAULT_PATH;
+
+  if (usb_saves_state == 0)
+  {
+    if (wiiu_usb_mount())
+    {
+      unsigned int i;
+      char path[MAXPATHLEN];
+      for (i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
+      {
+        snprintf(path, sizeof(path), "usb:%s", dirs[i]);
+        if (path[strlen(path) - 1] != '/' && dirs[i][0])
+          mkdir(path, S_IRWXU);
+      }
+      usb_saves_state = 1;
+    }
+    else
+      usb_saves_state = 2;
+  }
+  return (usb_saves_state == 1) ? "usb:" DEFAULT_PATH : DEFAULT_PATH;
+}
+#else
+static const char rootdir[TYPE_RECENT][10] = {"sd:/","usb:/","dvd:/"};
+#endif
 #else
 static const char rootdir[TYPE_RECENT][10] = {"/","dvd:/"};
 #endif
@@ -77,6 +149,12 @@ static int deviceType = -1;
 
 /* current file type */
 static int fileType = -1;
+
+#ifdef HW_WUP
+/* the system of the list being read (FILETYPE_*), -1 for every file (System
+   ROM selection): only its game files are shown with Show All Files OFF */
+static int listType = -1;
+#endif
 
 /* DVD interface status flags */
 static u8 dvdInited = 0;
@@ -241,6 +319,13 @@ int ParseDirectory(void)
     }
 
     /* filter entries */
+#ifdef HW_WUP
+    if ((entry->d_type != DT_DIR) && config.game_files_only && (listType >= 0) &&
+        !romext_match(listType, entry->d_name))
+    {
+      continue;
+    }
+#endif
     if ((entry->d_name[0] != '.') 
        && strncasecmp(".wav", &entry->d_name[strlen(entry->d_name) - 4], 4) 
        && strncasecmp(".ogg", &entry->d_name[strlen(entry->d_name) - 4], 4) 
@@ -285,6 +370,7 @@ int LoadFile(int selection)
   sprintf(filename, "%s%s", filepath, filelist[selection].filename);
 
   /* DVD hot swap  */
+#ifndef HW_WUP
   if (!strncmp(filepath, rootdir[TYPE_DVD], strlen(rootdir[TYPE_DVD])))
   {
     /* Check if file is still accessible */
@@ -295,6 +381,7 @@ int LoadFile(int selection)
       if (!MountDVD()) return 0;
     }
   }
+#endif
 
   /* open message box */
   GUI_MsgBoxOpen("Information", "Loading game...", 1);
@@ -460,8 +547,25 @@ int OpenDirectory(int device, int type)
   }
   else
   {
+#ifdef HW_WUP
+    /* USB drive: mounted when first needed, FAT12/16/32 only */
+    if (device == TYPE_USB)
+    {
+      if (!wiiu_usb_mount())
+      {
+        GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
+                                                              "No FAT32 USB drive found");
+        return 0;
+      }
+    }
+#endif
+
     /* only DVD hot swap is supported */
+#ifdef HW_WUP
+    if (0)
+#else
     if (device == TYPE_DVD)
+#endif
     {
       /* try to access root directory */
       DIR *dir = opendir(rootdir[TYPE_DVD]);
@@ -476,6 +580,10 @@ int OpenDirectory(int device, int type)
         closedir(dir);
       }
     }
+
+#ifdef HW_WUP
+    listType = (type < FILETYPE_MAX) ? type : -1;
+#endif
 
     /* System ROM selection */
     if (type >= FILETYPE_MAX)
@@ -538,6 +646,13 @@ int OpenDirectory(int device, int type)
       ClearSelector(max);
     }
   }
+  else if (type < FILETYPE_MAX)
+  {
+    /* same system and device: the list is read again, and it may not be the
+       folder that was left (Back from the root opens the folder where the
+       climb started), so the selection is kept only if it is still in it */
+    UpdateSelector(max);
+  }
 
   return max;
 }
@@ -545,4 +660,4 @@ int OpenDirectory(int device, int type)
 char *GetCurrentDirectory(void)
 {
   return fileDir;
-}
+}

@@ -53,6 +53,7 @@ typedef struct
 /* Globals */
 extern int FileSelector(int type);
 extern void ClearSelector(u32 max);
+extern void UpdateSelector(u32 max);
 extern FILEENTRIES filelist[MAXFILES];
 
 #endif

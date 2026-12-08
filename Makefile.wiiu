@@ -66,7 +66,7 @@ LDFLAGS		=	-g $(MACHDEP) $(RPXSPECS) -Wl,-Map,$(notdir $*.map)
 # SDL2 + SDL2_ttf + SDL2_image from the devkitPro portlibs
 PKGCONF		:=	$(DEVKITPRO)/portlibs/wiiu/bin/powerpc-eabi-pkg-config
 # libwiiuusb: USB drives (libfat + libmocha, wiiu/libs)
-LIBS		:=	-lwiiuusb $(shell $(PKGCONF) --libs SDL2_ttf SDL2_image sdl2 2>/dev/null) -lwut -lstdc++ -lz -lm
+LIBS		:=	-lwiiuusb $(shell $(PKGCONF) --libs SDL2_ttf SDL2_image sdl2 libcurl 2>/dev/null) -lwut -lstdc++ -lz -lm
 LIBDIRS		:=	$(PORTLIBS) $(WUT_ROOT)
 LIBDIRS_EXTRA	:=	-L$(TOPDIR)/wiiu/libs
 
@@ -85,12 +85,14 @@ PNGFILES	:=	$(sort $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.png))))
 PCMFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.pcm)))
 OGGFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ogg)))
 TTFFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ttf)))
+# the CA certificates of the cover download (wiiu/cacert.pem)
+PEMFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.pem)))
 
 export LD	:=	$(CC)
-export OFILES_BIN :=	$(PNGFILES:.png=.png.o) $(PCMFILES:.pcm=.pcm.o) $(OGGFILES:.ogg=.ogg.o) $(TTFFILES:.ttf=.ttf.o)
+export OFILES_BIN :=	$(PNGFILES:.png=.png.o) $(PCMFILES:.pcm=.pcm.o) $(OGGFILES:.ogg=.ogg.o) $(TTFFILES:.ttf=.ttf.o) $(PEMFILES:.pem=.pem.o)
 export OFILES_SOURCES := $(CFILES:.c=.o)
 export OFILES	:=	$(OFILES_BIN) $(OFILES_SOURCES) picodrive_core.o
-export HFILES	:=	$(PNGFILES:.png=_png.h) $(PCMFILES:.pcm=_pcm.h) $(OGGFILES:.ogg=_ogg.h) $(TTFFILES:.ttf=_ttf.h)
+export HFILES	:=	$(PNGFILES:.png=_png.h) $(PCMFILES:.pcm=_pcm.h) $(OGGFILES:.ogg=_ogg.h) $(TTFFILES:.ttf=_ttf.h) $(PEMFILES:.pem=_pem.h)
 
 # wut and SDL first, the libogc headers last (the Wii code includes <gccore.h>...)
 export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
@@ -153,6 +155,10 @@ $(OFILES_SOURCES) : $(HFILES)
 	$(SILENTCMD)$(bin2o)
 
 %.ttf.o	%_ttf.h :	%.ttf
+	$(SILENTMSG) $(notdir $<)
+	$(SILENTCMD)$(bin2o)
+
+%.pem.o	%_pem.h :	%.pem
 	$(SILENTMSG) $(notdir $<)
 	$(SILENTCMD)$(bin2o)
 

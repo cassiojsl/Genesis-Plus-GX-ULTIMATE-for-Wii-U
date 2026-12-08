@@ -51,6 +51,7 @@
 #include "file_slot.h"
 #include "autocrop.h"
 #include "gamesettings.h"
+#include "coverdl.h"
 
 #ifdef HW_RVL
 #include <ogc/usbmouse.h>
@@ -81,6 +82,7 @@
 #include <ogc/lwp_watchdog.h>
 #ifdef HW_WUP
 #include "wiiu_bridge.h"
+#include "browsedev.h"
 #endif
 
 /* Credits */
@@ -158,6 +160,7 @@
 #include "ctrl_nunchuk_png.h"
 #include "ctrl_wiimote_png.h"
 #include "ctrl_wiiu_png.h"
+#include "ctrl_wiiu_pro_png.h"
 #endif
 
 /* Generic images */
@@ -466,14 +469,22 @@ static gui_item items_video[] =
   {NULL,NULL,"TV mode: 50/60HZ",            "Select video refresh rate",                         56,132,276,48},
   {NULL,NULL,"VSYNC: AUTO",                 "Enable/Disable sync with video hardware",           56,132,276,48},
   {NULL,NULL,"Bilinear Filter: OFF",        "Enable/Disable GX hardware texture filtering",      56,132,276,48},
+#ifndef HW_WUP
+  /* the Wii U has no such filters (GX copy filter, VI trap filter) */
   {NULL,NULL,"Deflickering Filter: AUTO",   "Enable/Disable GX hardware framebuffer filtering",  56,132,276,48},
+#endif
 #ifdef HW_RVL
+#ifndef HW_WUP
   {NULL,NULL,"Trap Filter: ON",             "Enable/Disable VI hardware composite out filtering",56,132,276,48},
+#endif
   {NULL,NULL,"Gamma Correction: 1.0",       "Adjust VI hardware gamma correction",               56,132,276,48},
 #endif
   {NULL,NULL,"Auto Crop: OFF",              "Crop black borders around the game picture",        56,132,276,48},
   {NULL,NULL,"Crop Scaling: SMOOTH",        "How the cropped picture is enlarged",               56,132,276,48},
   {NULL,NULL,"Bezel: OFF",                  "PNG frame around the game (480i/480p)",             56,132,276,48},
+#ifdef HW_WUP
+  {NULL,NULL,"Scanlines: OFF",              "Dark lines between the lines of the game (CRT look)",56,132,276,48},
+#endif
   {NULL,NULL,"LCD Ghosting Filter: OFF",    "Enable/Disable software LCD image persistence",     56,132,276,48},
   {NULL,NULL,"NTSC Filter: COMPOSITE",      "Enable/Disable software NTSC filtering",            56,132,276,48},
   {NULL,NULL,"NTSC Sharpness: 0.0",         "Adjust edge contrast enhancement/blurring",         56,132,276,48},
@@ -507,6 +518,10 @@ static gui_item items_prefs[] =
 #ifdef HW_RVL
   {NULL,NULL,"Wiimote Timeout: OFF","Enable/Disable Wii remote automatic shutdown",    56,132,276,48},
   {NULL,NULL,"Wiimote Calibration: AUTO","Calibrate Wii remote pointer",               56,132,276,48},
+#endif
+#ifdef HW_WUP
+  {NULL,NULL,"Download Covers",         "Get the missing covers from web",                 56,132,276,48},
+  {NULL,NULL,"Show All Files: OFF",     "OFF: only the game files of each system",         56,132,276,48},
 #endif
 };
 
@@ -860,10 +875,10 @@ static void prefmenu ()
 #ifdef HW_WUP
   /* Wii U: games on the SD card or a FAT32 USB drive, saves on the SD card
      (no DVD drive, no memory cards) */
-  if (config.l_device != TYPE_USB) config.l_device = TYPE_SD;
-  config.s_device = 0;
-  sprintf (items[3].text, "ROM Load Device: %s", (config.l_device == TYPE_USB) ? "USB" : "SD");
-  sprintf (items[4].text, "Saves Device: SD");
+  if (!bd_valid(config.l_device)) config.l_device = TYPE_SD;
+  if (config.s_device > 1) config.s_device = 0;
+  sprintf (items[3].text, "ROM Load Device: %s", bd_label(config.l_device));
+  sprintf (items[4].text, "Saves Device: %s", config.s_device ? "USB" : "SD");
 #else
 #ifdef HW_RVL
   if (config.l_device == TYPE_USB) sprintf (items[3].text, "ROM Load Device: USB");
@@ -899,7 +914,12 @@ static void prefmenu ()
   sprintf (items[13].text, "Wiimote Timeout: %s", config.autosleep ? "5 MIN":"30 MIN");
   sprintf (items[14].text, "Wiimote Calibration: %s", ((config.calx * config.caly) != 0) ? "MANUAL":"AUTO");
   sprintf (items[14].comment, "%s", ((config.calx * config.caly) != 0) ? "Reset default Wii remote pointer calibration":"Calibrate Wii remote pointer");
+#ifdef HW_WUP
+  sprintf (items[16].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
+  m->max_items = 17;
+#else
   m->max_items = 15;
+#endif
 #else
   m->max_items = 13;
 #endif
@@ -938,10 +958,27 @@ static void prefmenu ()
 
       case 3:   /*** Default ROM device ***/
 #ifdef HW_WUP
-        config.l_device = (config.l_device == TYPE_USB) ? TYPE_SD : TYPE_USB;
-        if ((config.l_device == TYPE_USB) && !wiiu_usb_mount())
-          GUI_WaitPrompt("USB", "No FAT32 USB drive found");
-        sprintf (items[3].text, "ROM Load Device: %s", (config.l_device == TYPE_USB) ? "USB" : "SD");
+        {
+          /* SD, USB, SD + USB */
+          int old_device = config.l_device;
+          config.l_device = bd_next_setting(config.l_device);
+          browse_device_set(-1);
+
+          /* USB needs its drive now; SD + USB starts on the SD card and the
+             drive is checked when the browser switches to it */
+          if ((config.l_device == TYPE_USB) && !wiiu_usb_mount())
+          {
+            GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
+                                                                  "No FAT32 USB drive found");
+            config.l_device = old_device;
+            browse_device_set(-1);
+          }
+          else if (config.l_device == TYPE_MODE_ALL)
+          {
+            wiiu_usb_mount();
+          }
+        }
+        sprintf (items[3].text, "ROM Load Device: %s", bd_label(config.l_device));
         break;
 #endif
 #ifdef HW_RVL
@@ -957,6 +994,16 @@ static void prefmenu ()
 
       case 4:   /*** Default saves device ***/
 #ifdef HW_WUP
+        /* SD or the FAT32 USB drive */
+        config.s_device ^= 1;
+        saves_base_reset();
+        if (config.s_device && !wiiu_usb_mount())
+        {
+          GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
+                                                                "No FAT32 USB drive found");
+          config.s_device = 0;
+        }
+        sprintf (items[4].text, "Saves Device: %s", config.s_device ? "USB" : "SD");
         break;
 #endif
         config.s_device = (config.s_device + 1) % 3;
@@ -1061,6 +1108,17 @@ static void prefmenu ()
           sprintf (items[14].comment, "Calibrate Wii remote pointer");
           config.calx = config.caly = 0;
         }
+        break;
+#endif
+
+#ifdef HW_WUP
+      case 15:   /*** Download Covers ***/
+        coverdl_run();
+        break;
+
+      case 16:   /*** Show All Files: every file in the ROM browser, or the game files of the system ***/
+        config.game_files_only ^= 1;
+        sprintf (items[16].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
         break;
 #endif
 
@@ -2195,9 +2253,16 @@ static void systemmenu ()
  * Video Settings menu
  *
  ****************************************************************************/
-/* AUTOCROP_ITEM, AUTOCROP_SCALE_ITEM and BEZEL_ITEM are the lines just before VI_OFFSET */
+/* AUTOCROP_ITEM, AUTOCROP_SCALE_ITEM, BEZEL_ITEM (and SCANLINES_ITEM on the
+   Wii U) are the lines just before VI_OFFSET */
 #ifdef HW_RVL
+#ifdef HW_WUP
+#define VI_OFFSET 9     /* no Deflickering and Trap filters, Scanlines added */
+#define GAMMA_ITEM 4
+#else
 #define VI_OFFSET 10
+#define GAMMA_ITEM 6
+#endif
 static void update_gamma(void)
 {
   VIDEO_SetGamma((int)(config.gamma * 10.0));
@@ -2206,9 +2271,24 @@ static void update_gamma(void)
 #else
 #define VI_OFFSET 8
 #endif
+#ifdef HW_WUP
+#define AUTOCROP_ITEM (VI_OFFSET - 4)
+#define AUTOCROP_SCALE_ITEM (VI_OFFSET - 3)
+#define BEZEL_ITEM (VI_OFFSET - 2)
+#define SCANLINES_ITEM (VI_OFFSET - 1)
+
+static void scanlines_text(gui_item *item)
+{
+  if (config.scanlines)
+    sprintf(item->text, "Scanlines: %d%%", config.scanlines * 25);
+  else
+    sprintf(item->text, "Scanlines: OFF");
+}
+#else
 #define AUTOCROP_ITEM (VI_OFFSET - 3)
 #define AUTOCROP_SCALE_ITEM (VI_OFFSET - 2)
 #define BEZEL_ITEM (VI_OFFSET - 1)
+#endif
 
 static void autocrop_text(gui_item *item)
 {
@@ -2330,16 +2410,23 @@ static void videomenu ()
     sprintf (items[2].text, "VSYNC: OFF");
 
   sprintf (items[3].text, "Bilinear Filter: %s", config.bilinear ? " ON" : "OFF");
+#ifndef HW_WUP
   sprintf (items[4].text, "Deflickering Filter: %s", config.vfilter ? "AUTO" : "OFF");
+#endif
 
 #ifdef HW_RVL
+#ifndef HW_WUP
   sprintf (items[5].text, "Trap Filter: %s", config.trap ? " ON" : "OFF");
-  sprintf (items[6].text, "Gamma Correction: %1.1f", config.gamma);
+#endif
+  sprintf (items[GAMMA_ITEM].text, "Gamma Correction: %1.1f", config.gamma);
 #endif
 
   autocrop_text(&items[AUTOCROP_ITEM]);
   autocrop_scale_text(&items[AUTOCROP_SCALE_ITEM]);
   bezel_text(&items[BEZEL_ITEM]);
+#ifdef HW_WUP
+  scanlines_text(&items[SCANLINES_ITEM]);
+#endif
 
   /* the PNG files in /genplusultimate/bezels */
   char (*bezel_names)[BEZEL_NAME_MAX] = malloc(MAX_BEZELS * BEZEL_NAME_MAX);
@@ -2486,22 +2573,26 @@ static void videomenu ()
         break;
       }
 
+#ifndef HW_WUP
       case 4: /*** GX Copy filtering (deflickering filter) ***/
       {
         config.vfilter ^= 1;
         sprintf (items[4].text, "Deflickering Filter: %s", config.vfilter ? "AUTO" : "OFF");
         break;
       }
+#endif
 
 #ifdef HW_RVL
+#ifndef HW_WUP
       case 5: /*** VIDEO Trap filtering ***/
       {
         config.trap ^= 1;
         sprintf (items[5].text, "Trap Filter: %s", config.trap ? " ON" : "OFF");
         break;
       }
+#endif
 
-      case 6: /*** VIDEO Gamma correction ***/
+      case GAMMA_ITEM: /*** VIDEO Gamma correction ***/
       {
         if (system_hw) 
         {
@@ -2521,7 +2612,7 @@ static void videomenu ()
           m->arrows[1]->state = state[1];
           m->screenshot = 0;
           strcpy(m->title,"Video Settings");
-          sprintf (items[6].text, "Gamma Correction: %1.1f", config.gamma);
+          sprintf (items[GAMMA_ITEM].text, "Gamma Correction: %1.1f", config.gamma);
           VIDEO_SetGamma(VI_GM_1_0);
           VIDEO_Flush();
         }
@@ -2553,6 +2644,15 @@ static void videomenu ()
         bezel_text(&items[BEZEL_ITEM]);
         break;
       }
+
+#ifdef HW_WUP
+      case SCANLINES_ITEM: /*** scanlines: OFF, 25%, 50%, 75% ***/
+      {
+        config.scanlines = (config.scanlines + 1) % 4;
+        scanlines_text(&items[SCANLINES_ITEM]);
+        break;
+      }
+#endif
 
       case VI_OFFSET: /*** LCD filter (soft) ***/
       {
@@ -2943,8 +3043,33 @@ static void ctrlmenu_raz(void)
     m->buttons[7].shift[0] = 0;
 }
 
+/* the icon of the input device of a player (items_device): a Classic
+   Controller that is a Wii U Pro Controller has its own */
+static int device_icon(int player)
+{
+#ifdef HW_RVL
+  if ((config.input[player].device == 3) && (config.input[player].port >= 0) && (config.input[player].port < 4))
+  {
+    u32 exp = 255;
+    WPAD_Probe(config.input[player].port, &exp);
+    if (exp == WPAD_EXP_CLASSIC)
+    {
+      WPADData *data = WPAD_Data(config.input[player].port);
+      if (data && (data->exp.classic.type == 2))
+        return 6;
+    }
+  }
+#endif
+  return config.input[player].device + 1;
+}
+
 static void ctrlmenu(void)
 {
+  /* the menu shows the controllers in use, a replacement too (the icon of
+     the GamePad when it replaced a missing controller); one changed here
+     becomes the configured one (gx_input_MenuEnd) */
+  gx_input_MenuBegin();
+
   int old_player = -1;
   int i = 0;
   int update = 0;
@@ -3026,7 +3151,7 @@ static void ctrlmenu(void)
 
   /* Player Configuration device items */
 #ifdef HW_RVL
-  gui_item items_device[6] =
+  gui_item items_device[7] =
   {
     {NULL,ctrl_option_off_png ,"Input\nDevice","Select Input Controller",534,244,24,24},
     {NULL,ctrl_gamecube_png   ,"Input\nDevice","Select Input Controller",530,246,36,24},
@@ -3034,6 +3159,7 @@ static void ctrlmenu(void)
     {NULL,ctrl_nunchuk_png    ,"Input\nDevice","Select Input Controller",532,242,32,32},
     {NULL,ctrl_classic_png    ,"Input\nDevice","Select Input Controller",526,242,40,32},
     {NULL,ctrl_wiiu_png       ,"Input\nDevice","Select Input Controller",526,246,40,24},
+    {NULL,ctrl_wiiu_pro_png   ,"Input\nDevice","Select Input Controller",526,244,40,28},
   };
 #else
   gui_item items_device[2] =
@@ -3069,6 +3195,7 @@ static void ctrlmenu(void)
   items_device[2].texture = gxTextureOpenPNG(items_device[2].data,0);
   items_device[3].texture = gxTextureOpenPNG(items_device[3].data,0);
   items_device[4].texture = gxTextureOpenPNG(items_device[4].data,0);
+  items_device[6].texture = gxTextureOpenPNG(items_device[6].data,0);
   if (WiiDRC_Inited())
   {
     items_device[5].texture = gxTextureOpenPNG(items_device[5].data,0);
@@ -3418,7 +3545,7 @@ static void ctrlmenu(void)
             memcpy(&m->items[10],&items[0],sizeof(gui_item));
           }
 
-          memcpy(&m->items[11],&items_device[config.input[player].device + 1],sizeof(gui_item));
+          memcpy(&m->items[11],&items_device[device_icon(player)],sizeof(gui_item));
 
           /* slide in configuration window */
           m->buttons[10].shift[2] = 10 - m->selected;
@@ -3624,7 +3751,7 @@ static void ctrlmenu(void)
 #endif
 
           /* update menu items */
-          memcpy(&m->items[11],&items_device[config.input[player].device + 1],sizeof(gui_item));
+          memcpy(&m->items[11],&items_device[device_icon(player)],sizeof(gui_item));
 
           break;
         }
@@ -3782,11 +3909,14 @@ static void ctrlmenu(void)
   gxTextureClose(&items_device[2].texture);
   gxTextureClose(&items_device[3].texture);
   gxTextureClose(&items_device[4].texture);
+  gxTextureClose(&items_device[6].texture);
   if (WiiDRC_Inited())
   {
     gxTextureClose(&items_device[5].texture);
   }
 #endif
+
+  gx_input_MenuEnd();
 }
 
 /****************************************************************************
@@ -4246,7 +4376,11 @@ static int loadgamemenu ()
         filetype = (ret > 0) ? (ret - 1) : FILETYPE_32X;
 
         /* Try to open current directory */
+#ifdef HW_WUP
+        ret = OpenDirectory(browse_device_get(), filetype);
+#else
         ret = OpenDirectory(config.l_device, filetype);
+#endif
 
         if (ret)
         {
@@ -4466,7 +4600,11 @@ static void exitmenu(void)
     "Return to Loader",
   };
 
-#ifdef HW_RVL
+#ifdef HW_WUP
+  /* the version of the Wii U port; VERSION is the one of the Wii version */
+  sprintf(title, "Genesis Plus GX ULTIMATE %s", WIIU_VERSION);
+  infos[0] = 0;  /* nothing under the buttons */
+#elif defined(HW_RVL)
   extern u8 __Arena2Lo[];
   /* the name is too long to also have the IOS in the title */
   sprintf(title, "%s", VERSION);
@@ -4481,6 +4619,11 @@ static void exitmenu(void)
 
   /* check if loader stub exists */
   int maxitems = reload ? 3 : 2;
+
+#ifdef HW_WUP
+  /* "Exit to System Menu" selected first */
+  GUI_OptionWindowStart(1);
+#endif
 
   /* display option window */
   switch (GUI_OptionWindow(&menu_main, title, infos, items, maxitems))

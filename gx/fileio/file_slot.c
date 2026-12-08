@@ -58,7 +58,18 @@ static u8 SysArea[CARD_WORKAREA] ATTRIBUTE_ALIGN (32);
 
 /* Mega CD backup RAM stuff */
 static u32 brm_crc[2];
-static char brm_filename[3][64] = {CD_BRAM_JP, CD_BRAM_EU, CD_BRAM_US};
+static const char *brm_names[3] = {"scd_J.brm", "scd_E.brm", "scd_U.brm"};
+static char brm_path_buf[MAXPATHLEN];
+static const char *brm_filename_of(int i)
+{
+  snprintf(brm_path_buf, sizeof(brm_path_buf), "%s/saves/cd/%s", SAVES_BASE, brm_names[i]);
+  return brm_path_buf;
+}
+static const char *cart_bram_path(void)
+{
+  snprintf(brm_path_buf, sizeof(brm_path_buf), "%s/saves/cd/cart.brm", SAVES_BASE);
+  return brm_path_buf;
+}
 static u8 brm_format[0x40] =
 {
   0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x5f,0x00,0x00,0x00,0x00,0x40,
@@ -90,11 +101,14 @@ static int CardMount(int slot)
  ****************************************************************************/
 void slot_autoload(int slot, int device)
 {
+#ifdef HW_WUP
+  device = 0;  /* saves are files, on the SD card or the USB drive (saves_base) */
+#endif
   /* Mega CD backup RAM specific */
   if (!slot && (system_hw == SYSTEM_MCD))
   {
     /* automatically load internal backup RAM */
-    FILE *fp = fopen(brm_filename[((region_code ^ 0x40) >> 6) - 1], "rb");
+    FILE *fp = fopen(brm_filename_of(((region_code ^ 0x40) >> 6) - 1), "rb");
     if (fp != NULL)
     {
       fread(scd.bram, 0x2000, 1, fp);
@@ -129,7 +143,7 @@ void slot_autoload(int slot, int device)
     /* automatically load cartridge backup RAM (if enabled) */
     if (scd.cartridge.id)
     {
-      fp = fopen(CART_BRAM, "rb");
+      fp = fopen(cart_bram_path(), "rb");
       if (fp != NULL)
       {
         int filesize = scd.cartridge.mask + 1;
@@ -188,6 +202,9 @@ void slot_autoload(int slot, int device)
 
 void slot_autosave(int slot, int device)
 {
+#ifdef HW_WUP
+  device = 0;  /* saves are files, on the SD card or the USB drive (saves_base) */
+#endif
   /* Mega CD backup RAM specific */
   if (!slot && (system_hw == SYSTEM_MCD))
   {
@@ -197,7 +214,7 @@ void slot_autosave(int slot, int device)
       /* check if it is correctly formatted before saving */
       if (!memcmp(scd.bram + 0x2000 - 0x20, brm_format + 0x20, 0x20))
       {
-        FILE *fp = fopen(brm_filename[((region_code ^ 0x40) >> 6) - 1], "wb");
+        FILE *fp = fopen(brm_filename_of(((region_code ^ 0x40) >> 6) - 1), "wb");
         if (fp != NULL)
         {
           fwrite(scd.bram, 0x2000, 1, fp);
@@ -215,7 +232,7 @@ void slot_autosave(int slot, int device)
       /* check if it is correctly formatted before saving */
       if (!memcmp(scd.cartridge.area + scd.cartridge.mask + 1 - 0x20, brm_format + 0x20, 0x20))
       {
-        FILE *fp = fopen(CART_BRAM, "wb");
+        FILE *fp = fopen(cart_bram_path(), "wb");
         if (fp != NULL)
         {
           int filesize = scd.cartridge.mask + 1;
@@ -261,6 +278,9 @@ void slot_autosave(int slot, int device)
 
 void slot_autodetect(int slot, int device, t_slot *ptr)
 {
+#ifdef HW_WUP
+  device = 0;  /* saves are files, on the SD card or the USB drive (saves_base) */
+#endif
   if (!ptr) return;
   
   char filename[MAXPATHLEN];
@@ -271,11 +291,11 @@ void slot_autodetect(int slot, int device, t_slot *ptr)
     /* FAT support */
     if (slot > 0)
     {
-      sprintf (filename,"%s/saves/%s.gp%d", DEFAULT_PATH, rom_filename, slot - 1);
+      sprintf (filename,"%s/saves/%s.gp%d", SAVES_BASE, rom_filename, slot - 1);
     }
     else
     {
-      sprintf (filename,"%s/saves/%s.srm", DEFAULT_PATH, rom_filename);
+      sprintf (filename,"%s/saves/%s.srm", SAVES_BASE, rom_filename);
     }
 
     /* Open file */
@@ -336,6 +356,9 @@ void slot_autodetect(int slot, int device, t_slot *ptr)
 
 int slot_delete(int slot, int device)
 {
+#ifdef HW_WUP
+  device = 0;  /* saves are files, on the SD card or the USB drive (saves_base) */
+#endif
   char filename[MAXPATHLEN];
   int ret = 0;
 
@@ -345,14 +368,14 @@ int slot_delete(int slot, int device)
     if (slot > 0)
     {
       /* remove screenshot */
-      sprintf(filename,"%s/saves/%s__%d.png", DEFAULT_PATH, rom_filename, slot - 1);
+      sprintf(filename,"%s/saves/%s__%d.png", SAVES_BASE, rom_filename, slot - 1);
       remove(filename);
 
-      sprintf (filename,"%s/saves/%s.gp%d", DEFAULT_PATH, rom_filename, slot - 1);
+      sprintf (filename,"%s/saves/%s.gp%d", SAVES_BASE, rom_filename, slot - 1);
     }
     else
     {
-      sprintf (filename,"%s/saves/%s.srm", DEFAULT_PATH, rom_filename);
+      sprintf (filename,"%s/saves/%s.srm", SAVES_BASE, rom_filename);
     }
 
     /* Delete file */
@@ -386,6 +409,9 @@ int slot_delete(int slot, int device)
 
 int slot_load(int slot, int device)
 {
+#ifdef HW_WUP
+  device = 0;  /* saves are files, on the SD card or the USB drive (saves_base) */
+#endif
   char filename[MAXPATHLEN];
   unsigned long filesize, done = 0;
   u32 uncompressed_size;
@@ -413,11 +439,11 @@ int slot_load(int slot, int device)
     /* FAT file */
     if (slot > 0)
     {
-      sprintf (filename,"%s/saves/%s.gp%d", DEFAULT_PATH, rom_filename, slot - 1);
+      sprintf (filename,"%s/saves/%s.gp%d", SAVES_BASE, rom_filename, slot - 1);
     }
     else
     {
-      sprintf (filename,"%s/saves/%s.srm", DEFAULT_PATH, rom_filename);
+      sprintf (filename,"%s/saves/%s.srm", SAVES_BASE, rom_filename);
     }
 
     /* Open file */
@@ -621,6 +647,9 @@ int slot_load(int slot, int device)
 
 int slot_save(int slot, int device)
 {
+#ifdef HW_WUP
+  device = 0;  /* saves are files, on the SD card or the USB drive (saves_base) */
+#endif
   char filename[MAXPATHLEN];
   unsigned long filesize, done = 0;
   u8 *buffer;
@@ -696,11 +725,11 @@ int slot_save(int slot, int device)
     /* FAT filename */
     if (slot > 0)
     {
-      sprintf(filename, "%s/saves/%s.gp%d", DEFAULT_PATH, rom_filename, slot - 1);
+      sprintf(filename, "%s/saves/%s.gp%d", SAVES_BASE, rom_filename, slot - 1);
     }
     else
     {
-      sprintf(filename, "%s/saves/%s.srm", DEFAULT_PATH, rom_filename);
+      sprintf(filename, "%s/saves/%s.srm", SAVES_BASE, rom_filename);
     }
 
     /* Open file */
@@ -734,7 +763,7 @@ int slot_save(int slot, int device)
     /* Save state screenshot */
     if (slot > 0)
     {
-      sprintf(filename,"%s/saves/%s__%d.png", DEFAULT_PATH, rom_filename, slot - 1);
+      sprintf(filename,"%s/saves/%s__%d.png", SAVES_BASE, rom_filename, slot - 1);
       gxSaveScreenshot(filename);
     }
   }

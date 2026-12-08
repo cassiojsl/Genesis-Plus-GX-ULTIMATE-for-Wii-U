@@ -459,6 +459,26 @@ void shutdown(void)
   gx_video_Shutdown();
   if (bitmap.data) free(bitmap.data);
 
+#ifdef HW_WUP
+  /* the USB drive (games, saves) is unmounted whatever way the app is left
+     (Exit of the menu, or Close in the HOME Menu): the Wii U Menu reads its
+     USB drives when it starts again */
+  {
+    extern void wiiu_usb_unmount(void);
+    extern void wiiu_net_exit(void);
+
+    /* files that stay open while a game runs are closed first: the tracks of
+       a Sega CD image and the music of Paprium. If the drive went away under
+       them, closing them when the app ends (exit) would use a device that
+       no longer exists, and the Wii U would not come back to its Menu. */
+    cdd_unload();
+    punchium_shutdown();
+
+    wiiu_usb_unmount();
+    wiiu_net_exit();  /* Download Covers */
+  }
+#endif
+
 #ifdef HW_RVL
   /* unmount all devices */
   ISO9660_Unmount("dvd:");
@@ -570,6 +590,21 @@ int main (int argc, char *argv[])
     else mkdir(pathname,S_IRWXU);
 
     /* default Snapshot files directories */ 
+    sprintf (pathname, "%s/covers",DEFAULT_PATH);
+    dir = opendir(pathname);
+    if (dir) closedir(dir);
+    else mkdir(pathname,S_IRWXU);
+    {
+      static const char *const cover_dirs[] = {"md","cd","ms","gg","sg","32x"};
+      int c;
+      for (c = 0; c < 6; c++)
+      {
+        sprintf (pathname, "%s/covers/%s",DEFAULT_PATH,cover_dirs[c]);
+        dir = opendir(pathname);
+        if (dir) closedir(dir);
+        else mkdir(pathname,S_IRWXU);
+      }
+    }
     sprintf (pathname, "%s/snaps",DEFAULT_PATH);
     dir = opendir(pathname);
     if (dir) closedir(dir);
@@ -692,6 +727,10 @@ int main (int argc, char *argv[])
       if (LoadFile(0))
       {
         reloadrom();
+
+        /* the controller that is at hand replaces one that is not connected */
+        gx_input_FindDevices();
+
         gx_video_Start();
         gx_audio_Start();
         ConfigRequested = 0;

@@ -50,6 +50,7 @@
 #include "gx_input.h"
 #include "autocrop.h"
 #include "bezel.h"
+#include "cover.h"
 
 #include <sys/stat.h>
 #include <ogc/lwp_watchdog.h>
@@ -1641,10 +1642,15 @@ static void png_read_from_mem (png_structp png_ptr, png_bytep data, png_size_t l
   image->offset += length;
 }
 
-/* convert PNG image (from file or data buffer) into RGBA8 texture */
-gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
+/* convert PNG image (from file or data buffer) into RGBA8 texture.
+   cover: a game cover file (Wii U browser): any PNG type, any size up to
+   COVER_MAX_PIXELS, converted to RGBA8 and padded to 4x4 tiles with
+   transparent pixels; the real size goes to src_w and src_h */
+static gx_texture *gxTextureOpenPNGEx(const u8 *png_data, FILE *png_file, int cover, int *src_w, int *src_h)
 {
   int i;
+  u8 *volatile cov_img = NULL;
+  png_bytep *volatile cov_rows = NULL;
 
   /* create a png read struct */
   png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING,NULL,NULL,NULL);
@@ -1655,6 +1661,15 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
   if (!info_ptr)
   {
     png_destroy_read_struct(&png_ptr,NULL,NULL);
+    return NULL;
+  }
+
+  /* a bad cover file must not stop the app (libpng errors jump here) */
+  if (cover && setjmp(png_jmpbuf(png_ptr)))
+  {
+    free(cov_img);
+    free(cov_rows);
+    png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
     return NULL;
   }
 
@@ -1703,16 +1718,42 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
   u32 bit_depth = png_get_bit_depth(png_ptr,info_ptr);
   u32 color_type = png_get_color_type(png_ptr,info_ptr);
 
+  if (cover)
+  {
+    /* too big (memory, loading time) */
+    if (!cover_size_ok((int)width, (int)height))
+    {
+      png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
+      return NULL;
+    }
+
+    /* any PNG type to RGBA, 8 bits */
+    if (color_type == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png_ptr);
+    if ((color_type == PNG_COLOR_TYPE_GRAY) && (bit_depth < 8)) png_set_expand_gray_1_2_4_to_8(png_ptr);
+    if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS)) png_set_tRNS_to_alpha(png_ptr);
+    if (bit_depth == 16) png_set_strip_16(png_ptr);
+    if ((color_type == PNG_COLOR_TYPE_GRAY) || (color_type == PNG_COLOR_TYPE_GRAY_ALPHA)) png_set_gray_to_rgb(png_ptr);
+    png_set_add_alpha(png_ptr, 0xFF, PNG_FILLER_AFTER);
+    png_set_interlace_handling(png_ptr);
+    png_read_update_info(png_ptr, info_ptr);
+
+    /* real size, then the size padded to 4x4 tiles */
+    if (src_w) *src_w = (int)width;
+    if (src_h) *src_h = (int)height;
+    width  = (width  + 3) & ~3u;
+    height = (height + 3) & ~3u;
+  }
+
   /* 4x4 tiles are required (also for the images built into the app: the
      tile conversion below would write past the texture) */
-  if ((width%4) || (height%4))
+  if (!cover && ((width%4) || (height%4)))
   {
     png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
     return NULL;
   }
 
   /* ensure PNG file is in the supported format */
-  if (png_file)
+  if (png_file && !cover)
   {
     /* support for RGBA8 textures ONLY !*/
     if ((color_type != PNG_COLOR_TYPE_RGB_ALPHA) || (bit_depth != 8))
@@ -1737,6 +1778,8 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
     png_destroy_read_struct(&png_ptr,&info_ptr,NULL);
     return NULL;
   }
+  cov_img = img_data;
+  if (cover) memset(img_data, 0, stride * height);
 
   /* allocate row pointer data */
   png_bytep *row_pointers = (png_bytep *)memalign (32, sizeof (png_bytep) * height);
@@ -1746,6 +1789,7 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
     png_destroy_read_struct(&png_ptr,&info_ptr,NULL);
     return NULL;
   }
+  cov_rows = row_pointers;
 
   /* store raw image data */
   for (i = 0; i < height; i++)
@@ -1760,6 +1804,7 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
   png_read_end(png_ptr, NULL);
   png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
   free(row_pointers);
+  cov_rows = NULL;
 
   /* allocate texture */
   gx_texture *texture = (gx_texture *)memalign(32, sizeof(gx_texture));
@@ -1851,6 +1896,18 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
   DCStoreRange(texture->data, height * stride);
 
   return texture;
+}
+
+gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
+{
+  return gxTextureOpenPNGEx(png_data, png_file, 0, NULL, NULL);
+}
+
+/* game cover (file): any PNG, see gxTextureOpenPNGEx */
+gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
+{
+  if (!png_file) return NULL;
+  return gxTextureOpenPNGEx(NULL, png_file, 1, src_w, src_h);
 }
 
 /* Write RGBA8 Texture to PNG file */

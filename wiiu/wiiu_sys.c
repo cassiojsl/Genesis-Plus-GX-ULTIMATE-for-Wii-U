@@ -592,14 +592,22 @@ void wiiu_log(const char *fmt, ...)
  * of Aroma) and libfat
  ****************************************************************************/
 
-static int usb_state; /* 0: not tried, 1: mounted, -1: Mocha missing */
+static int usb_state; /* 0: not tried, 2: Mocha ready, -1: Mocha missing */
+static int usb_error;   /* last mount: 0 none, 1 no drive, 2 a drive but not FAT */
 
-int wiiu_usb_mount(void)
+/* The two USB device nodes, in order. Only FAT12/16/32 drives can be read
+   (libfat): a node that opens but does not mount (a Wii U formatted drive,
+   exFAT, NTFS) is closed and skipped, so "usb:" is the first drive that can
+   be read, whatever node the console gave it. */
+static const DISC_INTERFACE *usb_node[2];
+static int usb_mounted_node = -1;  /* node (0, 1) mounted as "usb:" */
+
+static int usb_mocha_init(void)
 {
   MochaUtilsStatus st;
 
-  if (usb_state == 1)
-    return 1;
+  usb_node[0] = &Mocha_usb01_disc_interface;
+  usb_node[1] = &Mocha_usb02_disc_interface;
   if (usb_state == 0)
   {
     st = Mocha_InitLibrary();
@@ -609,27 +617,58 @@ int wiiu_usb_mount(void)
       usb_state = -1;
       return 0;
     }
-    usb_state = 2; /* Mocha ready, no drive yet */
+    usb_state = 2;
   }
-  if (usb_state < 0)
-    return 0;
+  return (usb_state > 0);
+}
 
-  if (fatMount("usb", &Mocha_usb_disc_interface, 0, 32, 64))
-  {
-    wiiu_log("USB: drive mounted as usb:");
-    usb_state = 1;
+int wiiu_usb_mount(void)
+{
+  int n, opened = 0;
+
+  usb_error = 0;
+  if (usb_mounted_node >= 0)
     return 1;
+  if (!usb_mocha_init())
+  {
+    usb_error = 1;
+    return 0;
   }
-  wiiu_log("USB: no FAT32 drive");
+
+  for (n = 0; n < 2; n++)
+  {
+    const DISC_INTERFACE *d = usb_node[n];
+
+    if (!d->startup())
+      continue;  /* nothing on this node */
+    opened++;
+    if (fatMount("usb", d, 0, 32, 64))
+    {
+      wiiu_log("USB: node %d mounted as usb:", n + 1);
+      usb_mounted_node = n;
+      return 1;
+    }
+    wiiu_log("USB: node %d is not a FAT drive, skipped", n + 1);
+    d->shutdown();
+  }
+
+  usb_error = opened ? 2 : 1;
+  wiiu_log("USB: no FAT drive");
   return 0;
+}
+
+int wiiu_usb_last_error(void)
+{
+  return usb_error;
 }
 
 void wiiu_usb_unmount(void)
 {
-  if (usb_state == 1)
+  if (usb_mounted_node >= 0)
   {
     fatUnmount("usb:");
-    usb_state = 2;
+    usb_node[usb_mounted_node]->shutdown();
+    usb_mounted_node = -1;
   }
   if (usb_state == 2)
   {

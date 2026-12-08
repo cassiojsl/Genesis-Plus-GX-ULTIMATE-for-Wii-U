@@ -98,7 +98,13 @@
 #include "Bezel_default_png.h"
 #include "autocrop.h"
 #include "bezel.h"
+#include "cover.h"
 #include <sys/stat.h>
+#include <coreinit/thread.h>
+#include <coreinit/core.h>
+#include <coreinit/semaphore.h>
+#include <coreinit/mutex.h>
+#include <coreinit/memdefaultheap.h>
 #include "mplus1p_ttf.h"
 
 #define SCREEN_W 1280
@@ -261,6 +267,385 @@ gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file)
     free(buf);
     return t;
   }
+}
+
+/* a surface scaled down to fit in max_w x max_h (area average, keeps the
+   proportions); the surface itself if it is already smaller. Frees s. */
+static SDL_Surface *surface_fit_down(SDL_Surface *s, int max_w, int max_h)
+{
+  SDL_Surface *src, *dst;
+  int nw, nh, x, y;
+
+  if (!s) return NULL;
+  if ((s->w <= max_w) && (s->h <= max_h)) return s;
+
+  src = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGBA32, 0);
+  SDL_FreeSurface(s);
+  if (!src) return NULL;
+
+  if ((long)src->w * max_h >= (long)max_w * src->h)
+  {
+    nw = max_w;
+    nh = (int)(((long)max_w * src->h) / src->w);
+  }
+  else
+  {
+    nh = max_h;
+    nw = (int)(((long)max_h * src->w) / src->h);
+  }
+  if (nw < 1) nw = 1;
+  if (nh < 1) nh = 1;
+
+  dst = SDL_CreateRGBSurfaceWithFormat(0, nw, nh, 32, SDL_PIXELFORMAT_RGBA32);
+  if (!dst)
+  {
+    SDL_FreeSurface(src);
+    return NULL;
+  }
+
+  for (y = 0; y < nh; y++)
+  {
+    int y0 = (int)((long)y * src->h / nh);
+    int y1 = (int)((long)(y + 1) * src->h / nh);
+    if (y1 <= y0) y1 = y0 + 1;
+    for (x = 0; x < nw; x++)
+    {
+      int x0 = (int)((long)x * src->w / nw);
+      int x1 = (int)((long)(x + 1) * src->w / nw);
+      unsigned long sum[4] = {0, 0, 0, 0};
+      int n = 0, sx, sy, c;
+      if (x1 <= x0) x1 = x0 + 1;
+      for (sy = y0; sy < y1; sy++)
+      {
+        const u8 *p = (const u8 *)src->pixels + sy * src->pitch + x0 * 4;
+        for (sx = x0; sx < x1; sx++, p += 4, n++)
+          for (c = 0; c < 4; c++) sum[c] += p[c];
+      }
+      {
+        u8 *q = (u8 *)dst->pixels + y * dst->pitch + x * 4;
+        for (c = 0; c < 4; c++) q[c] = (u8)(sum[c] / n);
+      }
+    }
+  }
+  SDL_FreeSurface(src);
+  return dst;
+}
+
+/* a cover file (PNG or JPEG, SDL_image) of any type and size up to
+   COVER_MAX_PIXELS, as an RGBA surface scaled down to COVER_TEX_W x COVER_TEX_H
+   at most; the size is read from the header before decoding */
+static SDL_Surface *cover_decode_file(FILE *png_file)
+{
+  long size;
+  u8 *buf;
+  SDL_RWops *rw;
+  SDL_Surface *s, *rgba;
+  int w, h, is_jpeg;
+
+  if (!png_file) return NULL;
+  fseek(png_file, 0, SEEK_END);
+  size = ftell(png_file);
+  fseek(png_file, 0, SEEK_SET);
+  if ((size < 33) || (size > (16 * 1024 * 1024))) return NULL;
+
+  buf = (u8 *)malloc(size);
+  if (!buf) return NULL;
+  if (fread(buf, 1, size, png_file) != (size_t)size)
+  {
+    free(buf);
+    return NULL;
+  }
+
+  if (!memcmp(buf, "\x89PNG\r\n\x1a\n", 8))
+  {
+    /* PNG: IHDR holds width and height (big endian) at 16 and 20 */
+    is_jpeg = 0;
+    w = (int)(((u32)buf[16] << 24) | (buf[17] << 16) | (buf[18] << 8) | buf[19]);
+    h = (int)(((u32)buf[20] << 24) | (buf[21] << 16) | (buf[22] << 8) | buf[23]);
+  }
+  else if (cover_jpeg_size(buf, size, &w, &h))
+  {
+    is_jpeg = 1;
+  }
+  else
+  {
+    free(buf);
+    return NULL;
+  }
+  if (!cover_size_ok(w, h))
+  {
+    free(buf);
+    return NULL;
+  }
+
+  rw = SDL_RWFromConstMem(buf, size);
+  if (!rw)
+  {
+    free(buf);
+    return NULL;
+  }
+  s = surface_fit_down(is_jpeg ? IMG_LoadJPG_RW(rw) : IMG_LoadPNG_RW(rw), COVER_TEX_W, COVER_TEX_H);
+  SDL_RWclose(rw);
+  free(buf);
+  if (!s) return NULL;
+  if (s->format->format == SDL_PIXELFORMAT_RGBA32) return s;
+  rgba = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGBA32, 0);
+  SDL_FreeSurface(s);
+  return rgba;
+}
+
+/* game cover (file) as a texture; src_w and src_h are its size */
+gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
+{
+  SDL_Surface *s = cover_decode_file(png_file);
+  int w, h;
+
+  if (!s) return NULL;
+  w = s->w;
+  h = s->h;
+  {
+    gx_texture *t = texture_from_surface(s);
+    if (t)
+    {
+      if (src_w) *src_w = w;
+      if (src_h) *src_h = h;
+    }
+    return t;
+  }
+}
+
+/* Cover loading in a thread, so that the browser does not stop while a cover
+   is decoded: the latest request is the one loaded, and its surface is turned
+   into a texture by gxCoverPoll in the thread of the menu. */
+
+/* cache of a decoded cover (covers/.cache/<system>/<game>.cvc): "GXCV", size
+   and time of the cover file, width, height (u32 each), then RGBA rows */
+static SDL_Surface *cover_cache_read(const char *path, u32 src_size, u32 src_mtime)
+{
+  u32 hdr[5];
+  SDL_Surface *s;
+  FILE *f = fopen(path, "rb");
+  int y;
+
+  if (!f) return NULL;
+  if ((fread(hdr, 4, 5, f) != 5) || memcmp(&hdr[0], "GXCV", 4) || (hdr[1] != src_size) || (hdr[2] != src_mtime) ||
+      (hdr[3] == 0) || (hdr[4] == 0) || (hdr[3] > COVER_TEX_W) || (hdr[4] > COVER_TEX_H))
+  {
+    fclose(f);
+    return NULL;
+  }
+  s = SDL_CreateRGBSurfaceWithFormat(0, (int)hdr[3], (int)hdr[4], 32, SDL_PIXELFORMAT_RGBA32);
+  for (y = 0; s && (y < s->h); y++)
+  {
+    if (fread((u8 *)s->pixels + y * s->pitch, 4, s->w, f) != (size_t)s->w)
+    {
+      SDL_FreeSurface(s);
+      s = NULL;
+    }
+  }
+  fclose(f);
+  return s;
+}
+
+static void cover_cache_write(const char *dir, const char *path, SDL_Surface *s, u32 src_size, u32 src_mtime)
+{
+  char sub[MAXPATHLEN];
+  u32 hdr[5];
+  FILE *f;
+  int y, ok = 1;
+
+  snprintf(sub, sizeof(sub), "%s/covers/.cache", DEFAULT_PATH);
+  mkdir(sub, S_IRWXU);
+  snprintf(sub, sizeof(sub), "%s/covers/.cache/%s", DEFAULT_PATH, dir);
+  mkdir(sub, S_IRWXU);
+  f = fopen(path, "wb");
+  if (!f) return;
+  memcpy(&hdr[0], "GXCV", 4);
+  hdr[1] = src_size;
+  hdr[2] = src_mtime;
+  hdr[3] = (u32)s->w;
+  hdr[4] = (u32)s->h;
+  if (fwrite(hdr, 4, 5, f) != 5) ok = 0;
+  for (y = 0; ok && (y < s->h); y++)
+    if (fwrite((u8 *)s->pixels + y * s->pitch, 4, s->w, f) != (size_t)s->w) ok = 0;
+  fclose(f);
+  if (!ok) remove(path);
+}
+
+/* covers/<system>/<game>.png, .jpg or .jpeg */
+static const char *const cover_ext[3] = {"png", "jpg", "jpeg"};
+
+int gxCoverExists(const char *dir, const char *rom_name)
+{
+  char path[MAXPATHLEN];
+  struct stat st;
+  int i;
+
+  for (i = 0; i < 3; i++)
+    if (cover_path_ext(path, sizeof(path), DEFAULT_PATH, dir, rom_name, cover_ext[i]) && !stat(path, &st))
+      return 1;
+  return 0;
+}
+
+/* the surface of a cover: from the cache, or decoded (and cached) */
+static SDL_Surface *cover_load(const char *dir, const char *rom_name)
+{
+  char path[MAXPATHLEN], cache[MAXPATHLEN];
+  struct stat st;
+  SDL_Surface *s = NULL;
+  FILE *f = NULL;
+  int i;
+
+  for (i = 0; !f && (i < 3); i++)
+  {
+    if (!cover_path_ext(path, sizeof(path), DEFAULT_PATH, dir, rom_name, cover_ext[i])) return NULL;
+    f = fopen(path, "rb");
+  }
+  if (!f) return NULL;
+  cache[0] = 0;
+  if (!fstat(fileno(f), &st) && cover_cache_path(cache, sizeof(cache), DEFAULT_PATH, dir, rom_name))
+    s = cover_cache_read(cache, (u32)st.st_size, (u32)st.st_mtime);
+  if (!s)
+  {
+    s = cover_decode_file(f);
+    if (s && cache[0])
+      cover_cache_write(dir, cache, s, (u32)st.st_size, (u32)st.st_mtime);
+  }
+  fclose(f);
+  return s;
+}
+
+static OSThread cover_thread_obj __attribute__((aligned(16)));
+static uint8_t *cover_stack;
+static OSSemaphore cover_go;
+static OSMutex cover_mtx;
+static int cover_state;                  /* 0 not made, 1 thread running, -1 no thread */
+#define COVER_STACK (512 * 1024)
+
+static int cover_req_id, cover_req_pending;
+static char cover_req_dir[8], cover_req_rom[MAXPATHLEN];
+static int cover_res_id, cover_res_ready;
+static SDL_Surface *cover_res_surf;
+
+static void cover_work(void)
+{
+  int id;
+  char dir[8], rom[MAXPATHLEN];
+  SDL_Surface *s;
+
+  OSLockMutex(&cover_mtx);
+  if (!cover_req_pending)
+  {
+    OSUnlockMutex(&cover_mtx);
+    return;
+  }
+  cover_req_pending = 0;
+  id = cover_req_id;
+  memcpy(dir, cover_req_dir, sizeof(dir));
+  memcpy(rom, cover_req_rom, sizeof(rom));
+  OSUnlockMutex(&cover_mtx);
+
+  s = cover_load(dir, rom);
+
+  OSLockMutex(&cover_mtx);
+  if (cover_res_surf) SDL_FreeSurface(cover_res_surf);
+  cover_res_surf = s;
+  cover_res_id = id;
+  cover_res_ready = 1;
+  OSUnlockMutex(&cover_mtx);
+}
+
+static volatile int cover_quit;
+
+static int cover_thread_main(int argc, void *argv)
+{
+  (void)argc; (void)argv;
+  for (;;)
+  {
+    OSWaitSemaphore(&cover_go);
+    if (cover_quit) break;
+    cover_work();
+  }
+  return 0;
+}
+
+/* the thread ends before the app does (it may be reading the SD card) */
+static void cover_thread_stop(void)
+{
+  int ret;
+  if (cover_state != 1) return;
+  cover_quit = 1;
+  OSSignalSemaphore(&cover_go);
+  OSJoinThread(&cover_thread_obj, &ret);
+  MEMFreeToDefaultHeap(cover_stack);
+  cover_stack = NULL;
+  if (cover_res_surf)
+  {
+    SDL_FreeSurface(cover_res_surf);
+    cover_res_surf = NULL;
+  }
+  cover_state = -1;  /* no new thread: covers are then loaded in the menu */
+}
+
+void gxCoverRequest(int id, const char *dir, const char *rom_name)
+{
+  if (cover_state == 0)
+  {
+    int main_core = (int)OSGetCoreId(), core = (main_core == 2) ? 1 : 2;
+    OSThreadAttributes affinity = (core == 1) ? OS_THREAD_ATTRIB_AFFINITY_CPU1 : OS_THREAD_ATTRIB_AFFINITY_CPU2;
+
+    cover_state = -1;
+    OSInitMutex(&cover_mtx);
+    OSInitSemaphore(&cover_go, 0);
+    cover_stack = (uint8_t *)MEMAllocFromDefaultHeapEx(COVER_STACK, 16);
+    if (cover_stack && OSCreateThread(&cover_thread_obj, cover_thread_main, 0, NULL,
+                                      cover_stack + COVER_STACK, COVER_STACK, 18, affinity))
+    {
+      OSResumeThread(&cover_thread_obj);
+      cover_state = 1;
+    }
+    wiiu_log("covers: %s", (cover_state == 1) ? "loaded in a thread" : "no thread, loaded in the menu");
+  }
+
+  OSLockMutex(&cover_mtx);
+  cover_req_id = id;
+  cover_req_pending = 1;
+  snprintf(cover_req_dir, sizeof(cover_req_dir), "%s", dir);
+  snprintf(cover_req_rom, sizeof(cover_req_rom), "%s", rom_name);
+  OSUnlockMutex(&cover_mtx);
+
+  if (cover_state == 1)
+    OSSignalSemaphore(&cover_go);
+  else
+    cover_work();
+}
+
+/* 0: nothing new, 1: *tex is the cover of request *id, 2: request *id has no
+   usable cover */
+int gxCoverPoll(int *id, gx_texture **tex, int *w, int *h)
+{
+  SDL_Surface *s;
+  int rid;
+
+  if (cover_state == 0) return 0;
+  OSLockMutex(&cover_mtx);
+  if (!cover_res_ready)
+  {
+    OSUnlockMutex(&cover_mtx);
+    return 0;
+  }
+  cover_res_ready = 0;
+  s = cover_res_surf;
+  cover_res_surf = NULL;
+  rid = cover_res_id;
+  OSUnlockMutex(&cover_mtx);
+
+  *id = rid;
+  if (!s) return 2;
+  *w = s->w;
+  *h = s->h;
+  *tex = texture_from_surface(s);
+  return (*tex) ? 1 : 2;
 }
 
 void gxTextureWritePNG(gx_texture *texture, FILE *png_file)
@@ -921,9 +1306,9 @@ void gx_video_AutoCropLoad(void)
   autocrop_mode = config.autocrop;
   memset(crop_border, 0, sizeof(crop_border));
   left_blank_frames = 0;
-  if (!config.s_device && rom_filename[0])
+  if (rom_filename[0])
   {
-    snprintf(filename, sizeof(filename), "%s/saves/%s.autocrop", DEFAULT_PATH, rom_filename);
+    snprintf(filename, sizeof(filename), "%s/saves/%s.autocrop", SAVES_BASE, rom_filename);
     autocrop_load_layouts(&autocrop, filename);
   }
 }
@@ -931,9 +1316,9 @@ void gx_video_AutoCropLoad(void)
 void gx_video_AutoCropSave(void)
 {
   char filename[MAXPATHLEN];
-  if (autocrop.layouts_changed && !config.s_device && rom_filename[0])
+  if (autocrop.layouts_changed && rom_filename[0])
   {
-    snprintf(filename, sizeof(filename), "%s/saves/%s.autocrop", DEFAULT_PATH, rom_filename);
+    snprintf(filename, sizeof(filename), "%s/saves/%s.autocrop", SAVES_BASE, rom_filename);
     autocrop_save_layouts(&autocrop, filename);
   }
 }
@@ -1128,6 +1513,47 @@ static int sharp_copy(const SDL_Rect *src, const SDL_Rect *dst)
   return 1;
 }
 
+/* Scanlines (Video > Scanlines): a dark line between two lines of the game,
+   drawn over the picture. The pattern has two rows per line of the game,
+   clear then dark, stretched smoothly over the picture: a line of the game
+   is a number of screen lines that is not whole (240 lines on 1080 is 4.5),
+   and hard lines would then be of uneven sizes. */
+#define SCAN_TEX_W 8
+static SDL_Texture *scan_tex;
+static int scan_lines;
+
+static void draw_scanlines(int lines, const SDL_Rect *dst, u8 alpha)
+{
+  if ((lines <= 0) || (dst->w <= 0) || (dst->h <= 0)) return;
+
+  if (!scan_tex || (scan_lines != lines))
+  {
+    Uint32 *px = malloc(SCAN_TEX_W * lines * 2 * sizeof(Uint32));
+    int x, y;
+    if (scan_tex) SDL_DestroyTexture(scan_tex);
+    scan_tex = NULL;
+    if (!px) return;
+    scan_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, SCAN_TEX_W, lines * 2);
+    if (!scan_tex)
+    {
+      free(px);
+      return;
+    }
+    for (y = 0; y < lines * 2; y++)
+      for (x = 0; x < SCAN_TEX_W; x++)
+        px[y * SCAN_TEX_W + x] = (y & 1) ? 0xFF000000 : 0x00000000;
+    SDL_UpdateTexture(scan_tex, NULL, px, SCAN_TEX_W * sizeof(Uint32));
+    free(px);
+    SDL_SetTextureBlendMode(scan_tex, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(scan_tex, SDL_ScaleModeLinear);
+    scan_lines = lines;
+  }
+
+  /* 25%, 50%, 75% */
+  SDL_SetTextureAlphaMod(scan_tex, (Uint8)((config.scanlines * 64 * alpha) / 255));
+  SDL_RenderCopy(renderer, scan_tex, NULL, dst);
+}
+
 static void draw_game(u8 alpha)
 {
   const f32 sx = (f32)SCREEN_W / 640.0f, sy = (f32)SCREEN_H / 480.0f;
@@ -1209,6 +1635,9 @@ static void draw_game(u8 alpha)
   {
     SDL_SetTextureScaleMode(screen_tex, SDL_ScaleModeNearest);
   }
+
+  if (config.scanlines)
+    draw_scanlines(src.h / crop_scale(), &dst, alpha);  /* interlaced: the lines of a field */
 
   if (bezel_tex && hole)
   {
@@ -1591,8 +2020,11 @@ void gx_video_Init(void)
   UNLOCK();
 }
 
+static void cover_thread_stop(void);
+
 void gx_video_Shutdown(void)
 {
+  cover_thread_stop();
   FONT_Shutdown();
 }
 

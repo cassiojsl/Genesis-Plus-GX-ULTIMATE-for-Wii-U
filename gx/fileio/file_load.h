@@ -51,6 +51,18 @@ typedef enum
   TYPE_RECENT
 }DEVTYPES;
 
+#ifdef HW_WUP
+/* Wii U: the ROM Load Device setting has a third value, "SD + USB"
+   (gx/utils/browsedev.h), stored in the same byte of the settings */
+#define TYPE_MODE_ALL 5
+
+/* the place the ROM browser opens on (SD or USB): the ROM Load Device
+   setting, or where the browser button left it; browse_device_set(-1) goes
+   back to the place the setting starts on */
+extern int browse_device_get(void);
+extern void browse_device_set(int device);
+#endif
+
 /* supported file types */
 typedef enum
 {
