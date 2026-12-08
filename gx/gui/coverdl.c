@@ -161,6 +161,19 @@ static int already_listed(const strlist *games, const char *name)
   return 0;
 }
 
+/* a zip can be a game of any cartridge system: when the folders of two
+   systems are the same, a zip with a cover in one system is a game of that
+   system, not looked for in the others */
+static int has_cover(const cd_system *sys, const char *name)
+{
+  int t;
+  if (gxCoverExists(sys->dir, name)) return 1;
+  if (strcasecmp(file_ext(name), "zip")) return 0;
+  for (t = 0; t < FILETYPE_MAX; t++)
+    if (gxCoverExists(systems[t].dir, name)) return 1;
+  return 0;
+}
+
 static void scan_dir(const char *path, int depth, const cd_system *sys, strlist *games)
 {
   DIR *dir = opendir(path);
@@ -178,7 +191,7 @@ static void scan_dir(const char *path, int depth, const cd_system *sys, strlist 
       if (depth > 0) scan_dir(full, depth - 1, sys, games);
     }
     else if (ext_ok(e->d_name, sys->exts) &&
-             !gxCoverExists(sys->dir, e->d_name) &&
+             !has_cover(sys, e->d_name) &&
              !already_listed(games, e->d_name))
     {
       list_add(games, full);
