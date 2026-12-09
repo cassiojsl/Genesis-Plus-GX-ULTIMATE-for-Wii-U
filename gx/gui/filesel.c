@@ -358,7 +358,7 @@ static const char *Cart_dir[FILETYPE_MAX] =
 static int image_mode = 0;
 static int cover_btn_ok = 0;                  /* a browser of a system: X sets a cover */
 static char image_rom_dir[MAXPATHLEN];        /* the folder of the games */
-static char image_last_dir[MAXPATHLEN];       /* where an image was last picked */
+static char image_last_dir[2][MAXPATHLEN];    /* where an image was last picked, on the SD card and on the USB drive */
 static char image_game[MAXPATHLEN];           /* file name of the game */
 static int image_ctype;                       /* its system */
 static int image_sel, image_off;              /* its place in the list */
@@ -370,13 +370,24 @@ static int dir_is_root(const char *dir)
   return !((size > 1) && (dir[size - 2] != ':'));
 }
 
+/* the device of a folder, and the root of a device */
+static int dir_device(const char *dir)
+{
+  return !strncmp(dir, "usb:", 4) ? TYPE_USB : TYPE_SD;
+}
+
+static const char *device_root(int device)
+{
+  return (device == TYPE_USB) ? "usb:/" : "sd:/";
+}
+
 /* X: the images, from where one was last picked (on this device) or from the
    root of the device the games are on */
 static void image_enter(gui_menu *m, int type)
 {
   char *dir = GetCurrentDirectory();
-  char root[16];
-  const char *colon;
+  int device;
+  const char *root;
 
   snprintf(image_rom_dir, sizeof(image_rom_dir), "%s", dir);
   snprintf(image_game, sizeof(image_game), "%s", filelist[selection].filename);
@@ -384,14 +395,11 @@ static void image_enter(gui_menu *m, int type)
   image_sel = selection;
   image_off = offset;
 
-  colon = strchr(image_rom_dir, ':');
-  snprintf(root, sizeof(root), "%.*s/", colon ? (int)(colon - image_rom_dir + 1) : 0, image_rom_dir);
+  device = dir_device(image_rom_dir);
+  root = device_root(device);
 
   SetImageFilter(1);
-  if (image_last_dir[0] && !strncmp(image_last_dir, root, strlen(root)))
-    snprintf(dir, MAXPATHLEN, "%s", image_last_dir);
-  else
-    snprintf(dir, MAXPATHLEN, "%s", root);
+  snprintf(dir, MAXPATHLEN, "%s", image_last_dir[device][0] ? image_last_dir[device] : root);
   maxfiles = ParseDirectory();
   if (maxfiles < 0)
   {
@@ -420,7 +428,7 @@ static void image_leave(gui_menu *m)
 {
   char *dir = GetCurrentDirectory();
 
-  snprintf(image_last_dir, sizeof(image_last_dir), "%s", dir);
+  snprintf(image_last_dir[dir_device(dir)], MAXPATHLEN, "%s", dir);
   SetImageFilter(0);
   snprintf(dir, MAXPATHLEN, "%s", image_rom_dir);
   maxfiles = ParseDirectory();
@@ -438,6 +446,43 @@ static void image_leave(gui_menu *m)
   strcpy(m->title, "Game Selection");
   cover_hide();
   strcpy(m->helpers[0]->comment, dir_is_root(dir) ? "Exit" : "Previous Directory");
+}
+
+/* Y while the images are listed: the other device (SD card or USB drive), in
+   the folder where an image was last picked there, or its root. Returns 1 if
+   the list changed. */
+static int image_switch_device(void)
+{
+  char *dir = GetCurrentDirectory();
+  int cur = dir_device(dir), next = (cur == TYPE_USB) ? TYPE_SD : TYPE_USB;
+
+  /* the USB drive: mounted now, FAT12/16/32 only */
+  if ((next == TYPE_USB) && !wiiu_usb_mount())
+  {
+    GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
+                                                          "No FAT32 USB drive found");
+    return 0;
+  }
+
+  snprintf(image_last_dir[cur], MAXPATHLEN, "%s", dir);
+  snprintf(dir, MAXPATHLEN, "%s", image_last_dir[next][0] ? image_last_dir[next] : device_root(next));
+  maxfiles = ParseDirectory();
+  if (maxfiles < 0)
+  {
+    snprintf(dir, MAXPATHLEN, "%s", device_root(next));
+    maxfiles = ParseDirectory();
+  }
+  if (maxfiles < 0)
+  {
+    /* nothing there: stay where we were */
+    snprintf(dir, MAXPATHLEN, "%s", image_last_dir[cur]);
+    maxfiles = ParseDirectory();
+    if (maxfiles < 0) maxfiles = 0;
+    return 0;
+  }
+
+  selection = offset = 0;
+  return 1;
 }
 
 /* the image as the cover of the game: covers/<system>/<game>.png (or .jpg),
@@ -610,7 +655,15 @@ static void selector_cb(void)
     int lo = action_cancel.x + action_cancel.w + 6 + FONT_getWidth(action_cancel.comment, 16) + 10;
     int hi = action_select.x - 6 - FONT_getWidth(action_select.comment, 16) - 10;
 
-    if (device_btn && !image_mode)
+    if (image_mode)
+    {
+      /* the images are on the SD card or on the USB drive */
+      btn[n].key = &key_y;
+      btn[n].png = Key_Y_wii_png;
+      sprintf(btn[n].text, "Device [%s]", place_name(dir_device(GetCurrentDirectory())));
+      n++;
+    }
+    else if (device_btn)
     {
       btn[n].key = &key_y;
       btn[n].png = Key_Y_wii_png;
@@ -1311,6 +1364,13 @@ int FileSelector(int type)
     else if (cover_btn_ok && !image_mode && (p & PAD_BUTTON_X) && (maxfiles > 0) && !filelist[selection].flags)
     {
       image_enter(m, type);
+      old = -1;
+    }
+    /* Set Cover: Y changes the device of the images */
+    else if (image_mode && (p & PAD_BUTTON_Y))
+    {
+      string_offset = 0;
+      image_switch_device();
       old = -1;
     }
 #endif
