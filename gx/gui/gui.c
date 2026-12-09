@@ -1997,6 +1997,10 @@ static void *MsgBox_Thread(gui_message *message_box)
     if (message_box->throbber)
       gxDrawTextureRotate(message_box->throbber,166+(message_box->window->width-message_box->throbber->width)/2,160+message_box->window->height-message_box->throbber->height-20,message_box->throbber->width,message_box->throbber->height,(message_box->progress * 360.0) / 100.0, 255);
 
+    /* small line under the message */
+    if (message_box->hint[0])
+      FONT_writeCenter(message_box->hint,14,166,166+message_box->window->width,266,(GXColor)WHITE);
+
     /* draw exit message */
 #ifdef HW_RVL
     if (message_box->buttonA && md_keys())
@@ -2087,6 +2091,13 @@ void GUI_MsgBoxUpdate(char *title, char *msg)
     strncpy(message_box.msg,msg,63);
 }
 
+/* a small line under the message of the Message Box ("" for none) */
+void GUI_MsgBoxHint(char *hint)
+{
+  strncpy(message_box.hint, hint ? hint : "", 63);
+  message_box.hint[63] = 0;
+}
+
 /* setup current Message Box */
 void GUI_MsgBoxOpen(char *title, char *msg, bool throbber)
 {
@@ -2166,6 +2177,7 @@ void GUI_MsgBoxClose(void)
     /* suspend MessageBox refresh */
     message_box.refresh = FALSE;
     LWP_JoinThread(msgboxthread, NULL);
+    message_box.hint[0] = 0;
 
     /* window position */
     int xwindow = 166;

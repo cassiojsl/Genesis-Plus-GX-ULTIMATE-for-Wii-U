@@ -458,7 +458,7 @@ static int is_png(const unsigned char *d, size_t len)
   return (len > 8) && !memcmp(d, "\x89PNG\r\n\x1a\n", 8);
 }
 
-/* 1 saved, 0 not on GitHub, -1 error */
+/* 1 saved, 0 not on GitHub, -1 error, -2 stopped with B */
 static int download_cover(const cd_system *sys, const char *thumb, const char *rom_name)
 {
   char url[1024], file[512], path[MAXPATHLEN];
@@ -470,6 +470,11 @@ static int download_cover(const cd_system *sys, const char *thumb, const char *r
   snprintf(file, sizeof(file), "%s.png", thumb);
   url_file(url, sizeof(url), sys, file);
   code = wiiu_net_get(url, &data, &len, CD_MAX_IMAGE);
+  if ((code != 200) && cancelled())
+  {
+    free(data);
+    return -2;
+  }
 
   /* a link of git: its text is the name of the box art it is the same as */
   if ((code == 200) && !is_png(data, len) && (len < 400) && !memchr(data, 0, len))
@@ -482,6 +487,11 @@ static int download_cover(const cd_system *sys, const char *thumb, const char *r
     free(data);
     url_file(url, sizeof(url), sys, base_name(target));
     code = wiiu_net_get(url, &data, &len, CD_MAX_IMAGE);
+    if ((code != 200) && cancelled())
+    {
+      free(data);
+      return -2;
+    }
   }
 
   if ((code != 200) || !is_png(data, len))
@@ -607,6 +617,10 @@ void coverdl_run(gui_menu *parent)
   if (config.l_device != TYPE_SD)
     wiiu_usb_mount();
 
+  /* B stops it: between the games, and a transfer in course */
+  GUI_MsgBoxHint("B: Cancel");
+  wiiu_net_set_cancel(cancelled);
+
   for (type = 0; (type < FILETYPE_MAX) && !stop; type++)
   {
     const cd_system *sys = &systems[type];
@@ -653,6 +667,11 @@ void coverdl_run(gui_menu *parent)
       file_thumb(rom, thumb, sizeof(thumb));
       dl_log("%s: %s", rom, thumb);
       r = download_cover(sys, thumb, rom);
+      if (r == -2)
+      {
+        stop = 1;
+        break;
+      }
       if (r == 0)
       {
         left++;  /* looked for again in the list */
@@ -670,7 +689,12 @@ void coverdl_run(gui_menu *parent)
     {
       GUI_MsgBoxUpdate(title, "Getting the list of covers...");
       got = index_fetch(sys, &names);
-      if (got > 0)
+      if (cancelled())
+      {
+        stop = 1;
+        list_free(&names);
+      }
+      else if (got > 0)
       {
         index_save(sys, &names);
       }
@@ -684,7 +708,11 @@ void coverdl_run(gui_menu *parent)
           dl_log("  no list of the covers: %d games not found", left);
       }
 
-      if (names.count && (keys = malloc(names.count * sizeof(char *))))
+      if (stop)
+      {
+        /* nothing more */
+      }
+      else if (names.count && (keys = malloc(names.count * sizeof(char *))))
       {
         int n = 0;
         for (i = 0; i < names.count; i++)
@@ -721,6 +749,11 @@ void coverdl_run(gui_menu *parent)
           }
           dl_log("%s: %s", rom, names.items[m]);
           r = download_cover(sys, names.items[m], rom);
+          if (r == -2)
+          {
+            stop = 1;
+            break;
+          }
           if (r > 0) saved++;
           else if (r == 0) missing++;
           else errors++;
@@ -739,6 +772,8 @@ void coverdl_run(gui_menu *parent)
     list_free(&games);
   }
 
+  wiiu_net_set_cancel(NULL);
+  GUI_MsgBoxHint("");
   dl_log("saved %d, not found %d, errors %d%s", saved, missing, errors, stop ? ", stopped" : "");
   if (dl_log_file) fclose(dl_log_file);
   dl_log_file = NULL;
