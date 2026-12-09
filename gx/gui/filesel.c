@@ -691,7 +691,7 @@ static void selector_cb(void)
     {
       btn[n].key = &key_x;
       btn[n].png = Key_X_wii_png;
-      strcpy(btn[n].text, "Set Custom Cover");
+      strcpy(btn[n].text, "Custom Cover");
       n++;
     }
 
@@ -1191,7 +1191,7 @@ int FileSelector(int type)
       if (image_mode)
       {
         /* Set Cover: this image */
-        strcpy(action_select.comment,"Set Custom Cover");
+        strcpy(action_select.comment,"Custom Cover");
       }
       else
 #endif
