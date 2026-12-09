@@ -566,9 +566,7 @@ static void progress(int i, int n, const char *rom)
   GUI_MsgBoxUpdate(NULL, msg);
 }
 
-/* Which system: one of systems[], or CD_ALL. Two windows of four buttons
-   (the option window has room for four): the games first, "More..." for
-   the other systems. B goes back, or leaves. Returns -2 for B. */
+/* Download All: only is CD_ALL, else the system to download */
 #define CD_ALL (-1)
 
 /* The folder to look in for each system (Choose Folder): covers/folders.ini,
@@ -630,17 +628,16 @@ static void folder_text(char *out, size_t size, const char *path)
   }
 }
 
-/* The window of one system: download, or pick the folder the games are in
-   (the ROM browser, X on the folder) or go back to the last folder of the
-   ROM browser. Returns 1 to download, 0 for B. */
-static int system_window(gui_menu *parent, int type)
+/* ROM Folders, one system: pick the folder the games are in (the ROM
+   browser, X on the folder), or go back to the last folder of the ROM
+   browser. B leaves. */
+static void folder_window(gui_menu *parent, int type)
 {
   char title[64], infos[256];
-  char *items[4] = {"Download", "Choose Folder...", "Reset Folder", "Back"};
+  char *items[2] = {"Choose Folder...", "Reset Folder"};
   int r;
 
-  folders_load();
-  snprintf(title, sizeof(title), "Covers: %s", systems[type].name);
+  snprintf(title, sizeof(title), "%s: ROM Folder", systems[type].name);
   for (;;)
   {
     if (cover_folder[type][0])
@@ -648,9 +645,8 @@ static int system_window(gui_menu *parent, int type)
     else
       snprintf(infos, sizeof(infos), "Folder: last one of the ROM browser");
 
-    r = GUI_OptionWindow(parent, title, infos, items, 4);
-    if (r == 0) return 1;
-    if (r == 1)
+    r = GUI_OptionWindow(parent, title, infos, items, 2);
+    if (r == 0)
     {
       char dir[MAXPATHLEN];
       int picked;
@@ -664,34 +660,97 @@ static int system_window(gui_menu *parent, int type)
         folders_save();
       }
     }
-    else if (r == 2)
+    else if (r == 1)
     {
       cover_folder[type][0] = 0;
       folders_save();
     }
     else
     {
-      return 0;
+      return;
     }
   }
 }
 
-static int choose_system(gui_menu *parent)
+/* Which system, two windows of four buttons (the option window has room
+   for four): "More..." for the others, and Back from the second one. With
+   folders, each button says if the system has a folder of its own (CUSTOM)
+   or uses the last one of the ROM browser (AUTO). Returns the system, or -2
+   for B. */
+static int choose_system(gui_menu *parent, int folders)
 {
-  char *page1[4] = {"All Consoles", "Mega Drive", "Mega CD", "More..."};
-  char *page2[4] = {"Master System", "Game Gear", "SG-1000", "32X"};
-  static const int type1[3] = {CD_ALL, FILETYPE_MD, FILETYPE_CD};
-  static const int type2[4] = {FILETYPE_MS, FILETYPE_GG, FILETYPE_SG, FILETYPE_32X};
-  int r;
+  static const int type[2][3] = {{FILETYPE_MD, FILETYPE_CD, FILETYPE_MS},
+                                 {FILETYPE_GG, FILETYPE_SG, FILETYPE_32X}};
+  char text[2][3][48];
+  char *items[2][4];
+  char *title = folders ? "ROM Folders" : "Download Covers";
+  int page = 0, i, j, r;
+
+  for (i = 0; i < 2; i++)
+  {
+    for (j = 0; j < 3; j++)
+    {
+      const cd_system *sys = &systems[type[i][j]];
+      if (folders)
+        snprintf(text[i][j], sizeof(text[i][j]), "%s: %s", sys->name, cover_folder[type[i][j]][0] ? "CUSTOM" : "AUTO");
+      else
+        snprintf(text[i][j], sizeof(text[i][j]), "%s", sys->name);
+      items[i][j] = text[i][j];
+    }
+  }
+  items[0][3] = "More...";
+  items[1][3] = "Back";
 
   for (;;)
   {
-    r = GUI_OptionWindow(parent, "Download Covers", "", page1, 4);
-    if (r < 0) return -2;
-    if (r < 3) return type1[r];
+    r = GUI_OptionWindow(parent, title, "", items[page], 4);
+    if (r < 0)
+    {
+      if (!page) return -2;
+      page = 0;
+    }
+    else if (r < 3)
+    {
+      return type[page][r];
+    }
+    else
+    {
+      page = !page;
+    }
+  }
+}
 
-    r = GUI_OptionWindow(parent, "Download Covers", "", page2, 4);
-    if (r >= 0) return type2[r];
+/* Download Covers: all the consoles, one of them, or the folders of the
+   games of each one. Returns 1 to download (only is the system or CD_ALL),
+   0 for B. */
+static int download_window(gui_menu *parent, int *only)
+{
+  char *items[3] = {"Download All", "Download One...", "ROM Folders..."};
+  int r, type;
+
+  for (;;)
+  {
+    r = GUI_OptionWindow(parent, "Download Covers", "", items, 3);
+    if (r < 0) return 0;
+    if (r == 0)
+    {
+      *only = CD_ALL;
+      return 1;
+    }
+    if (r == 1)
+    {
+      type = choose_system(parent, 0);
+      if (type != -2)
+      {
+        *only = type;
+        return 1;
+      }
+    }
+    else
+    {
+      while ((type = choose_system(parent, 1)) != -2)
+        folder_window(parent, type);
+    }
   }
 }
 
@@ -703,14 +762,8 @@ void coverdl_run(gui_menu *parent)
   time_t now;
 
   folders_load();
-  for (;;)
-  {
-    only = choose_system(parent);
-    if (only == -2)
-      return;
-    if ((only == CD_ALL) || system_window(parent, only))
-      break;
-  }
+  if (!download_window(parent, &only))
+    return;
 
   snprintf(path, sizeof(path), "%s/covers/download.log", DEFAULT_PATH);
   dl_log_file = fopen(path, "w");
