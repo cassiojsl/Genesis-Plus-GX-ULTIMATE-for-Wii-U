@@ -559,9 +559,13 @@ int gxCoverExists(const char *dir, const char *rom_name)
   return ix ? cover_index_has(ix, rom_name) : 0;
 }
 
+/* set when the covers on the card change: the cover thread drops the covers it has in memory */
+static volatile int cover_ram_flush;
+
 void gxCoverIndexReset(void)
 {
   int i;
+  cover_ram_flush = 1;  /* the covers in memory may be old */
   for (i = 0; i < COVER_DIRS; i++)
   {
     if (cover_dirs[i].built) cover_index_free(&cover_dirs[i].ix);
@@ -622,6 +626,136 @@ static SDL_Surface *cover_load_path(const char *path)
   return s;
 }
 
+/* The last covers in memory (only the cover thread touches them): going back
+   to a game seen a moment ago needs no card read and no decoding. Each entry
+   is an RGBA surface of its own; the menu gets a copy. */
+#define COVER_RAM 16
+typedef struct
+{
+  char dir[8];
+  char rom[MAXPATHLEN];
+  SDL_Surface *s;
+  u32 used;
+} cover_ram_t;
+
+static cover_ram_t cover_ram[COVER_RAM];
+static u32 cover_ram_tick;
+
+static void cover_ram_clear(void)
+{
+  int i;
+  for (i = 0; i < COVER_RAM; i++)
+  {
+    if (cover_ram[i].s) SDL_FreeSurface(cover_ram[i].s);
+    cover_ram[i].s = NULL;
+  }
+}
+
+static cover_ram_t *cover_ram_find(const char *dir, const char *rom)
+{
+  int i;
+  for (i = 0; i < COVER_RAM; i++)
+    if (cover_ram[i].s && !strcmp(cover_ram[i].dir, dir) && !strcmp(cover_ram[i].rom, rom))
+      return &cover_ram[i];
+  return NULL;
+}
+
+static void cover_ram_put(const char *dir, const char *rom, SDL_Surface *s)
+{
+  cover_ram_t *e = NULL;
+  SDL_Surface *copy;
+  int i;
+
+  if (!s || (strlen(dir) >= sizeof(e->dir)) || (strlen(rom) >= sizeof(e->rom))) return;
+  copy = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGBA32, 0);
+  if (!copy) return;
+  /* the entry of the same game, a free one, or the oldest */
+  e = cover_ram_find(dir, rom);
+  for (i = 0; !e && (i < COVER_RAM); i++)
+    if (!cover_ram[i].s) e = &cover_ram[i];
+  if (!e)
+  {
+    e = &cover_ram[0];
+    for (i = 1; i < COVER_RAM; i++)
+      if (cover_ram[i].used < e->used) e = &cover_ram[i];
+  }
+  if (e->s) SDL_FreeSurface(e->s);
+  strcpy(e->dir, dir);
+  strcpy(e->rom, rom);
+  e->s = copy;
+  e->used = ++cover_ram_tick;
+}
+
+/* the cover of a game: from memory (a copy), or from the card (and kept) */
+static SDL_Surface *cover_load_ram(const char *dir, const char *rom)
+{
+  cover_ram_t *e;
+  SDL_Surface *s;
+
+  if (cover_ram_flush)
+  {
+    cover_ram_flush = 0;
+    cover_ram_clear();
+  }
+  e = cover_ram_find(dir, rom);
+  if (e)
+  {
+    e->used = ++cover_ram_tick;
+    return SDL_ConvertSurfaceFormat(e->s, SDL_PIXELFORMAT_RGBA32, 0);
+  }
+  s = cover_load(dir, rom);
+  cover_ram_put(dir, rom, s);
+  return s;
+}
+
+/* the games next to the one selected, loaded while the thread has nothing else
+   to do: stepping to them shows the cover at once */
+#define COVER_PRE 2
+static char cover_pre_dir[8];
+static char cover_pre_rom[COVER_PRE][MAXPATHLEN];
+static int cover_pre_n;
+
+static void cover_prefetch_work(void)
+{
+  char dir[8], rom[COVER_PRE][MAXPATHLEN];
+  int i, n;
+
+  OSLockMutex(&cover_mtx);
+  n = cover_pre_n;
+  cover_pre_n = 0;
+  memcpy(dir, cover_pre_dir, sizeof(dir));
+  memcpy(rom, cover_pre_rom, sizeof(rom));
+  OSUnlockMutex(&cover_mtx);
+
+  for (i = 0; i < n; i++)
+  {
+    SDL_Surface *s;
+    /* a new request is waiting: it goes first */
+    if (cover_req_pending) break;
+    if (cover_ram_flush)
+    {
+      cover_ram_flush = 0;
+      cover_ram_clear();
+    }
+    if (cover_ram_find(dir, rom[i])) continue;
+    s = cover_load(dir, rom[i]);
+    cover_ram_put(dir, rom[i], s);
+    if (s) SDL_FreeSurface(s);
+  }
+}
+
+void gxCoverPrefetch(const char *dir, const char *rom_a, const char *rom_b)
+{
+  if (cover_state != 1) return;
+  OSLockMutex(&cover_mtx);
+  snprintf(cover_pre_dir, sizeof(cover_pre_dir), "%s", dir);
+  cover_pre_n = 0;
+  if (rom_a && rom_a[0]) snprintf(cover_pre_rom[cover_pre_n++], MAXPATHLEN, "%s", rom_a);
+  if (rom_b && rom_b[0]) snprintf(cover_pre_rom[cover_pre_n++], MAXPATHLEN, "%s", rom_b);
+  OSUnlockMutex(&cover_mtx);
+  OSSignalSemaphore(&cover_go);
+}
+
 static void cover_work(void)
 {
   int id;
@@ -641,7 +775,7 @@ static void cover_work(void)
   memcpy(path, cover_req_path, sizeof(path));
   OSUnlockMutex(&cover_mtx);
 
-  s = path[0] ? cover_load_path(path) : cover_load(dir, rom);
+  s = path[0] ? cover_load_path(path) : cover_load_ram(dir, rom);
 
   OSLockMutex(&cover_mtx);
   if (cover_res_surf) SDL_FreeSurface(cover_res_surf);
@@ -661,6 +795,7 @@ static int cover_thread_main(int argc, void *argv)
     OSWaitSemaphore(&cover_go);
     if (cover_quit) break;
     cover_work();
+    cover_prefetch_work();
   }
   return 0;
 }
@@ -675,6 +810,7 @@ static void cover_thread_stop(void)
   OSJoinThread(&cover_thread_obj, &ret);
   MEMFreeToDefaultHeap(cover_stack);
   cover_stack = NULL;
+  cover_ram_clear();
   if (cover_res_surf)
   {
     SDL_FreeSurface(cover_res_surf);

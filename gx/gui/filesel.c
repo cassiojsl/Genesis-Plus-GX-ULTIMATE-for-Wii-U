@@ -1108,6 +1108,20 @@ int FileSelector(int type)
     {
 #ifdef HW_WUP
       gxCoverRequest(cover_serial, cover_wait_dir, cover_wait_name);
+      /* the games next to it, ready for the next step (not in the recent list,
+         where the games are of any system) */
+      if (type >= 0)
+      {
+        const char *pre[2] = {NULL, NULL};
+        int k, n = 0;
+        for (k = 0; k < 2; k++)
+        {
+          int i = selection + (k ? -1 : 1);
+          if ((i >= 0) && (i < maxfiles) && !filelist[i].flags && gxCoverExists(Cart_dir[type], filelist[i].filename))
+            pre[n++] = filelist[i].filename;
+        }
+        if (n) gxCoverPrefetch(cover_wait_dir, pre[0], pre[1]);
+      }
 #else
       if (cover_show(cover_wait_dir, cover_wait_name))
         cover_hide_labels();
