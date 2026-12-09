@@ -553,20 +553,47 @@ static void progress(int i, int n, const char *rom)
   GUI_MsgBoxUpdate(NULL, msg);
 }
 
-void coverdl_run(void)
+/* Which system: one of systems[], or CD_ALL. Two windows of four buttons
+   (the option window has room for four): the games first, "More..." for
+   the other systems. B goes back, or leaves. Returns -2 for B. */
+#define CD_ALL (-1)
+
+static int choose_system(gui_menu *parent)
+{
+  char *page1[4] = {"All Consoles", "Mega Drive", "Mega CD", "More..."};
+  char *page2[4] = {"Master System", "Game Gear", "SG-1000", "32X"};
+  static const int type1[3] = {CD_ALL, FILETYPE_MD, FILETYPE_CD};
+  static const int type2[4] = {FILETYPE_MS, FILETYPE_GG, FILETYPE_SG, FILETYPE_32X};
+  int r;
+
+  for (;;)
+  {
+    r = GUI_OptionWindow(parent, "Download Covers", "", page1, 4);
+    if (r < 0) return -2;
+    if (r < 3) return type1[r];
+
+    r = GUI_OptionWindow(parent, "Download Covers", "", page2, 4);
+    if (r >= 0) return type2[r];
+  }
+}
+
+void coverdl_run(gui_menu *parent)
 {
   int type, saved = 0, missing = 0, errors = 0, limit = 0, stop = 0, total = 0, folders = 0;
+  int only;
   char title[64], msg[128], path[MAXPATHLEN];
   time_t now;
 
-  if (!GUI_WaitConfirm("Download Covers", "Get missing covers from web?"))
+  only = choose_system(parent);
+  if (only == -2)
     return;
 
   snprintf(path, sizeof(path), "%s/covers/download.log", DEFAULT_PATH);
   dl_log_file = fopen(path, "w");
   dl_first_error[0] = 0;
   now = time(NULL);
-  dl_log("Download Covers, console clock %s", asctime(localtime(&now)));
+  dl_log("Download Covers (%s), console clock %s", (only == CD_ALL) ? "all consoles" : systems[only].name,
+         asctime(localtime(&now)));
 
   GUI_MsgBoxOpen("Download Covers", "Connecting...", 1);
   if (!wiiu_net_init())
@@ -586,6 +613,8 @@ void coverdl_run(void)
     strlist games = {0}, names = {0};
     char **keys = NULL;
     int device, i, got, left;
+
+    if ((only != CD_ALL) && (type != only)) continue;
 
     snprintf(title, sizeof(title), "Covers: %s", sys->name);
     GUI_MsgBoxUpdate(title, "Looking for games...");
@@ -716,7 +745,8 @@ void coverdl_run(void)
 
   if (!total && !stop)
   {
-    GUI_WaitPrompt("Download Covers", folders ? "All the games have a cover" : "Load a game of each system first");
+    GUI_WaitPrompt("Download Covers", folders ? "All the games have a cover" :
+                   (only == CD_ALL) ? "Load a game of each system first" : "Load a game of this system first");
     return;
   }
   if (errors)

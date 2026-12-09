@@ -9,7 +9,8 @@
 #define _COVERDL_H_
 
 #ifdef HW_WUP
-extern void coverdl_run(void);
+#include "gui.h"
+extern void coverdl_run(gui_menu *parent);
 #endif
 
 #endif

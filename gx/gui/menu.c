@@ -1103,7 +1103,7 @@ static void prefmenu ()
 
 #ifdef HW_WUP
       case 15:   /*** Download Covers ***/
-        coverdl_run();
+        coverdl_run(m);
         break;
 #endif
 
