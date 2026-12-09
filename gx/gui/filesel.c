@@ -108,7 +108,7 @@ static gui_butn arrow_down = {&arrow_down_data,BUTTON_VISIBLE|BUTTON_ACTIVE|BUTT
 /*****************************************************************************/
 static gui_item action_cancel =
 {
-  NULL,Key_B_png,"","Previous Directory",10,422,28,28
+  NULL,Key_B_png,"","Back",10,422,28,28
 };
 
 static gui_item action_select =
@@ -445,7 +445,7 @@ static void image_leave(gui_menu *m)
   image_mode = 0;
   strcpy(m->title, "Game Selection");
   cover_hide();
-  strcpy(m->helpers[0]->comment, dir_is_root(dir) ? "Exit" : "Previous Directory");
+  strcpy(m->helpers[0]->comment, dir_is_root(dir) ? "Exit" : "Back");
 }
 
 /* Y while the images are listed: the other device (SD card or USB drive), in
@@ -964,7 +964,7 @@ int FileSelector(int type)
       if (dir[size - 2] != ':')
       {
         /* Update helper for Back button */
-        strcpy(m->helpers[0]->comment, "Previous Directory");
+        strcpy(m->helpers[0]->comment, "Back");
       }
     }
 
@@ -1170,7 +1170,7 @@ int FileSelector(int type)
 #ifdef HW_WUP
     /* Set Cover: Back cancels at the root of the device */
     if (image_mode)
-      strcpy(m->helpers[0]->comment, dir_is_root(GetCurrentDirectory()) ? "Cancel" : "Previous Directory");
+      strcpy(m->helpers[0]->comment, dir_is_root(GetCurrentDirectory()) ? "Cancel" : "Back");
 #endif
 
     /* update Action button helper */
@@ -1414,7 +1414,7 @@ int FileSelector(int type)
           /* Back button: up one directory, or exit from the root */
           char *dir = GetCurrentDirectory();
           int size = strlen(dir);
-          strcpy(m->helpers[0]->comment, ((size > 1) && (dir[size - 2] != ':')) ? "Previous Directory" : "Exit");
+          strcpy(m->helpers[0]->comment, ((size > 1) && (dir[size - 2] != ':')) ? "Back" : "Exit");
         }
       }
       else if (max)
@@ -1485,7 +1485,7 @@ int FileSelector(int type)
         if ((size > 1) && (dir[size - 2] != ':'))
         {
           /* Back button goes up one directory */
-          strcpy(m->helpers[0]->comment, "Previous Directory");
+          strcpy(m->helpers[0]->comment, "Back");
         }
         else
         {
