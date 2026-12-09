@@ -52,6 +52,9 @@ typedef struct
 
 /* Globals */
 extern int FileSelector(int type);
+#ifdef HW_WUP
+extern int FolderSelector(int type, char *out, size_t size);
+#endif
 extern void ClearSelector(u32 max);
 extern void UpdateSelector(u32 max);
 extern FILEENTRIES filelist[MAXFILES];

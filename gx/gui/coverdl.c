@@ -4,7 +4,9 @@
  *  Wii U: Options > Menu > Download Covers.
  *
  *  For each system, the games without a cover in the last folder the ROM
- *  browser used (SD card and USB drive, two levels of subfolders) get the box
+ *  browser used, or in the folder chosen for the system (Choose Folder: the
+ *  ROM browser picks it, covers/folders.ini keeps it), two levels of
+ *  subfolders, get the box
  *  art of the libretro-thumbnails repository of the system on GitHub, saved as
  *  covers/<system>/<game>.png. The box art is first downloaded straight by the
  *  name of the file (a No-Intro name is the name of its box art). Only for the
@@ -24,6 +26,7 @@
 #include "cover.h"
 #include "covermatch.h"
 #include "coverdl.h"
+#include "filesel.h"
 #include "wiiu_bridge.h"
 
 #include <dirent.h>
@@ -568,6 +571,111 @@ static void progress(int i, int n, const char *rom)
    the other systems. B goes back, or leaves. Returns -2 for B. */
 #define CD_ALL (-1)
 
+/* The folder to look in for each system (Choose Folder): covers/folders.ini,
+   a line "<covers dir>=<folder>" for each one; none: the last folder of the
+   ROM browser */
+static char cover_folder[FILETYPE_MAX][MAXPATHLEN];
+static int folders_loaded;
+
+static void folders_load(void)
+{
+  char path[MAXPATHLEN], line[MAXPATHLEN + 16];
+  FILE *f;
+
+  if (folders_loaded) return;
+  folders_loaded = 1;
+  snprintf(path, sizeof(path), "%s/covers/folders.ini", DEFAULT_PATH);
+  if (!(f = fopen(path, "r"))) return;
+  while (fgets(line, sizeof(line), f))
+  {
+    char *eq = strchr(line, '=');
+    size_t n;
+    int t;
+
+    if (!eq) continue;
+    *eq++ = 0;
+    n = strlen(eq);
+    while (n && ((eq[n - 1] == '\n') || (eq[n - 1] == '\r'))) eq[--n] = 0;
+    for (t = 0; t < FILETYPE_MAX; t++)
+      if (!strcmp(line, systems[t].dir))
+        snprintf(cover_folder[t], sizeof(cover_folder[t]), "%s", eq);
+  }
+  fclose(f);
+}
+
+static void folders_save(void)
+{
+  char path[MAXPATHLEN];
+  FILE *f;
+  int t;
+
+  snprintf(path, sizeof(path), "%s/covers/folders.ini", DEFAULT_PATH);
+  if (!(f = fopen(path, "w"))) return;
+  for (t = 0; t < FILETYPE_MAX; t++)
+    if (cover_folder[t][0])
+      fprintf(f, "%s=%s\n", systems[t].dir, cover_folder[t]);
+  fclose(f);
+}
+
+/* "Folder: " and the end of a path that is too long for the window */
+static void folder_text(char *out, size_t size, const char *path)
+{
+  const char *p = path;
+
+  snprintf(out, size, "Folder: %s", p);
+  while (*p && (FONT_getWidth(out, 16) > 340))
+  {
+    p++;
+    snprintf(out, size, "Folder: ...%s", p);
+  }
+}
+
+/* The window of one system: download, or pick the folder the games are in
+   (the ROM browser, Y on the folder) or go back to the last folder of the
+   ROM browser. Returns 1 to download, 0 for B. */
+static int system_window(gui_menu *parent, int type)
+{
+  char title[64], infos[256];
+  char *items[4] = {"Download", "Choose Folder...", "Reset Folder", "Back"};
+  int r;
+
+  folders_load();
+  snprintf(title, sizeof(title), "Covers: %s", systems[type].name);
+  for (;;)
+  {
+    if (cover_folder[type][0])
+      folder_text(infos, sizeof(infos), cover_folder[type]);
+    else
+      snprintf(infos, sizeof(infos), "Folder: last one of the ROM browser");
+
+    r = GUI_OptionWindow(parent, title, infos, items, 4);
+    if (r == 0) return 1;
+    if (r == 1)
+    {
+      char dir[MAXPATHLEN];
+      int picked;
+
+      GUI_DeleteMenu(parent);
+      picked = FolderSelector(type, dir, sizeof(dir));
+      GUI_InitMenu(parent);
+      if (picked)
+      {
+        snprintf(cover_folder[type], sizeof(cover_folder[type]), "%s", dir);
+        folders_save();
+      }
+    }
+    else if (r == 2)
+    {
+      cover_folder[type][0] = 0;
+      folders_save();
+    }
+    else
+    {
+      return 0;
+    }
+  }
+}
+
 static int choose_system(gui_menu *parent)
 {
   char *page1[4] = {"All Consoles", "Mega Drive", "Mega CD", "More..."};
@@ -594,9 +702,15 @@ void coverdl_run(gui_menu *parent)
   char title[64], msg[128], path[MAXPATHLEN];
   time_t now;
 
-  only = choose_system(parent);
-  if (only == -2)
-    return;
+  folders_load();
+  for (;;)
+  {
+    only = choose_system(parent);
+    if (only == -2)
+      return;
+    if ((only == CD_ALL) || system_window(parent, only))
+      break;
+  }
 
   snprintf(path, sizeof(path), "%s/covers/download.log", DEFAULT_PATH);
   dl_log_file = fopen(path, "w");
@@ -615,7 +729,19 @@ void coverdl_run(gui_menu *parent)
     return;
   }
   if (config.l_device != TYPE_SD)
+  {
     wiiu_usb_mount();
+  }
+  else
+  {
+    /* a folder on the USB drive (Choose Folder) */
+    for (type = 0; type < FILETYPE_MAX; type++)
+      if (!strncmp(cover_folder[type], "usb:", 4))
+      {
+        wiiu_usb_mount();
+        break;
+      }
+  }
 
   /* B stops it: between the games, and a transfer in course */
   GUI_MsgBoxHint("B: Cancel");
@@ -633,18 +759,28 @@ void coverdl_run(gui_menu *parent)
     snprintf(title, sizeof(title), "Covers: %s", sys->name);
     GUI_MsgBoxUpdate(title, "Looking for games...");
 
-    /* the last folder of the system on the SD card and on the USB drive */
-    for (device = TYPE_SD; device <= TYPE_USB; device++)
+    if (cover_folder[type][0])
     {
-      const char *dir = CONFIG_LASTDIR(type, device);
-      if (dir[0] && !is_root(dir))
-      {
-        scan_dir(dir, CD_SCAN_DEPTH, sys, &games);
-        folders++;
-      }
+      /* the folder chosen for the system (Choose Folder) */
+      scan_dir(cover_folder[type], CD_SCAN_DEPTH, sys, &games);
+      folders++;
+      dl_log("%s: %d games without a cover (folder \"%s\")", sys->name, games.count, cover_folder[type]);
     }
-    dl_log("%s: %d games without a cover (folders \"%s\", \"%s\"; the root of a device is not looked at)",
-           sys->name, games.count, CONFIG_LASTDIR(type, TYPE_SD), CONFIG_LASTDIR(type, TYPE_USB));
+    else
+    {
+      /* the last folder of the system on the SD card and on the USB drive */
+      for (device = TYPE_SD; device <= TYPE_USB; device++)
+      {
+        const char *dir = CONFIG_LASTDIR(type, device);
+        if (dir[0] && !is_root(dir))
+        {
+          scan_dir(dir, CD_SCAN_DEPTH, sys, &games);
+          folders++;
+        }
+      }
+      dl_log("%s: %d games without a cover (folders \"%s\", \"%s\"; the root of a device is not looked at)",
+             sys->name, games.count, CONFIG_LASTDIR(type, TYPE_SD), CONFIG_LASTDIR(type, TYPE_USB));
+    }
     if (!games.count) continue;
     total += games.count;
 

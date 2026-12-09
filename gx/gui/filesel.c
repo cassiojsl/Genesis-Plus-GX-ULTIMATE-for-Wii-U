@@ -158,6 +158,10 @@ static int cover_on = 0;
 static int device_btn = 0;
 static gx_texture *key_y = NULL;  /* the Y icon, same style as the B and A ones */
 
+/* Download Covers, Choose Folder: the browser picks the folder it shows (Y,
+   or A on a file) instead of loading a game; FileSelector returns -2 */
+static int pick_folder = 0;
+
 static const char *place_name(int device)
 {
   return (device == TYPE_USB) ? "USB" : "SD";
@@ -444,8 +448,16 @@ static void selector_cb(void)
   }
 
 #ifdef HW_WUP
+  if (pick_folder)
+  {
+    if (!key_y)
+      key_y = gxTextureOpenPNG(Key_Y_wii_png, 0);
+    if (key_y)
+      gxDrawTexture(key_y, 250, 422, 28, 28, 255);
+    FONT_write("Use this folder", 16, 284, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
+  }
   /* device button: where the list comes from */
-  if (device_btn)
+  else if (device_btn)
   {
     if (!key_y)
       key_y = gxTextureOpenPNG(Key_Y_wii_png, 0);
@@ -486,7 +498,7 @@ int FileSelector(int type)
 
 #ifdef HW_WUP
   /* the device button is for the browsers of a system, in the settings that switch places */
-  device_btn = (type >= 0) && (type < FILETYPE_MAX) && bd_is_cycling(config.l_device);
+  device_btn = (type >= 0) && (type < FILETYPE_MAX) && bd_is_cycling(config.l_device) && !pick_folder;
 #endif
 
   /* Background overlay */
@@ -659,6 +671,10 @@ int FileSelector(int type)
   {
     /* reset menu title */
     strcpy(m->title, "Game Selection");
+#ifdef HW_WUP
+    if (pick_folder)
+      strcpy(m->title, "Choose Cover Folder");
+#endif
   }
 
   /* Set default helper for Back button */
@@ -1040,6 +1056,17 @@ int FileSelector(int type)
     }
 
 #ifdef HW_WUP
+    /* Choose Folder: the folder being shown */
+    else if (pick_folder && (p & PAD_BUTTON_Y))
+    {
+      gxTextureClose(&bar_over.texture);
+      gxTextureClose(&dir_icon.texture);
+      GUI_DeleteMenu(m);
+      return -2;
+    }
+#endif
+
+#ifdef HW_WUP
     /* change device (USB and SD + USB settings) */
     else if ((p & PAD_BUTTON_Y) && device_btn && (offset_ == -1))
     {
@@ -1190,6 +1217,17 @@ int FileSelector(int type)
         {
           int ret;
 
+#ifdef HW_WUP
+          /* Choose Folder: a file of the folder picks it */
+          if (pick_folder)
+          {
+            gxTextureClose(&bar_over.texture);
+            gxTextureClose(&dir_icon.texture);
+            GUI_DeleteMenu(m);
+            return -2;
+          }
+#endif
+
           /* System ROM selection */
           if (offset_ != -1)
           {
@@ -1265,3 +1303,38 @@ void UpdateSelector(u32 max)
     selection = 0;
   }
 }
+
+#ifdef HW_WUP
+/****************************************************************************
+ * FolderSelector
+ *
+ * Download Covers, Choose Folder: the browser of a system, but it picks the
+ * folder it shows (Y, or A on a file) instead of loading a game. out is the
+ * folder, "sd:/Sega CD/". The last folder of the system, where the ROM
+ * browser opens, is left as it was. Returns 1 if a folder was picked.
+ ****************************************************************************/
+int FolderSelector(int type, char *out, size_t size)
+{
+  char keep[2][MAXPATHLEN];
+  int dev, picked = 0;
+
+  for (dev = TYPE_SD; dev <= TYPE_USB; dev++)
+    snprintf(keep[dev], MAXPATHLEN, "%s", CONFIG_LASTDIR(type, dev));
+
+  if (OpenDirectory(browse_device_get(), type))
+  {
+    pick_folder = 1;
+    if (FileSelector(type) == -2)
+    {
+      snprintf(out, size, "%s", GetCurrentDirectory());
+      picked = 1;
+    }
+    pick_folder = 0;
+  }
+
+  for (dev = TYPE_SD; dev <= TYPE_USB; dev++)
+    snprintf(CONFIG_LASTDIR(type, dev), MAXPATHLEN, "%s", keep[dev]);
+
+  return picked;
+}
+#endif
