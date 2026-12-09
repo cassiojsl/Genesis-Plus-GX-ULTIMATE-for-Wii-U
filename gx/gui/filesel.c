@@ -491,12 +491,9 @@ static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
 {
   static const char *const exts[3] = {"png", "jpg", "jpeg"};
   char dst[MAXPATHLEN], tmp[MAXPATHLEN];
-  unsigned char *buf;
-  const char *dot = strrchr(src, '.');
-  FILE *in, *out;
+  FILE *in;
   gx_texture *tex;
   int w = 0, h = 0, i, ok = 0;
-  size_t n;
 
   GUI_MsgBoxOpen("Set Custom Cover", "Saving...", 1);
 
@@ -511,6 +508,8 @@ static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
     return 0;
   }
   gxTextureClose(&tex);
+  (void)w;
+  (void)h;
   fseek(in, 0, SEEK_SET);
 
   snprintf(tmp, sizeof(tmp), "%s/covers", DEFAULT_PATH);
@@ -518,34 +517,14 @@ static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
   snprintf(tmp, sizeof(tmp), "%s/covers/%s", DEFAULT_PATH, sys_dir);
   mkdir(tmp, S_IRWXU);
 
-  buf = (unsigned char *)malloc(65536);
-  if ((w > COVER_TEX_W) || (h > COVER_TEX_H))
-  {
-    /* bigger than a cover needs: saved smaller, as a JPEG (a PNG if it has transparency) */
-    char png[MAXPATHLEN];
-    if (cover_path_ext(png, sizeof(png), DEFAULT_PATH, sys_dir, rom_name, "png") &&
-        cover_path_ext(dst, sizeof(dst), DEFAULT_PATH, sys_dir, rom_name, "jpg"))
-    {
-      int kind = gxCoverSaveScaled(in, png, dst);
-      ok = (kind != 0);
-      if (kind == 1) strcpy(dst, png);
-    }
-  }
-  else if (buf && cover_path_ext(dst, sizeof(dst), DEFAULT_PATH, sys_dir, rom_name,
-                            (dot && !strcasecmp(dot, ".png")) ? "png" : "jpg") && (out = fopen(dst, "wb")))
-  {
-    ok = 1;
-    while ((n = fread(buf, 1, 65536, in)) > 0)
-      if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
-    if (fclose(out)) ok = 0;
-    if (!ok) remove(dst);
-  }
+  /* always a JPEG, scaled down if it is bigger than a cover needs */
+  if (cover_path_ext(dst, sizeof(dst), DEFAULT_PATH, sys_dir, rom_name, "jpg"))
+    ok = gxCoverSaveJpg(in, dst);
 
   /* the cover was saved: the other kinds the game had would be shown before it */
   for (i = 0; ok && (i < 3); i++)
     if (cover_path_ext(tmp, sizeof(tmp), DEFAULT_PATH, sys_dir, rom_name, exts[i]) && strcmp(tmp, dst))
       remove(tmp);
-  free(buf);
   fclose(in);
 
   gxCoverIndexReset();
