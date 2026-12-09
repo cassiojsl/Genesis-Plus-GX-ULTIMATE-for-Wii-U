@@ -396,18 +396,33 @@ static SDL_Surface *cover_decode_file(FILE *png_file)
   return rgba;
 }
 
-/* a cover image (PNG or JPEG) as a PNG file, scaled down to fit in a cover when
-   it is bigger; 1 if the file was written */
-int gxCoverSaveScaled(FILE *in, const char *dst)
+/* a cover image (PNG or JPEG) scaled down to fit in a cover: a JPEG (quality
+   90) in dst_jpg, or a PNG in dst_png when it has transparency. Returns 2 for
+   the JPEG, 1 for the PNG, 0 if nothing was written. */
+int gxCoverSaveScaled(FILE *in, const char *dst_png, const char *dst_jpg)
 {
   SDL_Surface *s = cover_decode_file(in);
-  int ok;
+  int kind = 0, x, y, alpha = 0;
 
   if (!s) return 0;
-  ok = (IMG_SavePNG(s, dst) == 0);
+  for (y = 0; !alpha && (y < s->h); y++)
+    for (x = 0; x < s->w; x++)
+      if (((u8 *)s->pixels)[y * s->pitch + x * 4 + 3] != 255) { alpha = 1; break; }
+
+  if (!alpha)
+  {
+    SDL_Surface *rgb = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGB24, 0);
+    if (rgb)
+    {
+      if (IMG_SaveJPG(rgb, dst_jpg, 90) == 0) kind = 2;
+      SDL_FreeSurface(rgb);
+    }
+    if (!kind) remove(dst_jpg);
+  }
+  if (!kind && (IMG_SavePNG(s, dst_png) == 0)) kind = 1;
+  if (!kind) remove(dst_png);
   SDL_FreeSurface(s);
-  if (!ok) remove(dst);
-  return ok;
+  return kind;
 }
 
 /* game cover (file) as a texture; src_w and src_h are its size */
