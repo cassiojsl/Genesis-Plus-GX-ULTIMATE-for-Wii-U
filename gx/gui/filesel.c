@@ -652,8 +652,8 @@ static void selector_cb(void)
   {
     struct { gx_texture **key; const u8 *png; char text[40]; } btn[2];
     int n = 0, i, total = 0, x;
-    int lo = action_cancel.x + action_cancel.w + 6 + FONT_getWidth(action_cancel.comment, 16) + 10;
-    int hi = action_select.x - 6 - FONT_getWidth(action_select.comment, 16) - 10;
+    int lo = action_cancel.x + action_cancel.w + 6 + FONT_getWidth(action_cancel.comment, 16) + 16;
+    int hi = action_select.x - 6 - FONT_getWidth(action_select.comment, 16) - 16;
 
     if (image_mode)
     {
@@ -686,14 +686,17 @@ static void selector_cb(void)
     }
 
     for (i = 0; i < n; i++)
-      total += 34 + FONT_getWidth(btn[i].text, 16) + ((i > 0) ? 24 : 0);
+      total += 34 + FONT_getWidth(btn[i].text, 16) + ((i > 0) ? 20 : 0);
+
+    /* in the middle of the screen, or in the middle of the room that Back and A leave */
     x = 320 - total / 2;
-    if (x + total > hi) x = hi - total;
+    if ((x < lo) || (x + total > hi))
+      x = lo + ((hi - lo) - total) / 2;
     if (x < lo) x = lo;
 
     for (i = 0; i < n; i++)
     {
-      if (i > 0) x += 24;
+      if (i > 0) x += 20;
       if (!*btn[i].key)
         *btn[i].key = gxTextureOpenPNG(btn[i].png, 0);
       if (*btn[i].key)
