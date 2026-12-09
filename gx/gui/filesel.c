@@ -381,8 +381,8 @@ static const char *device_root(int device)
   return (device == TYPE_USB) ? "usb:/" : "sd:/";
 }
 
-/* X: the images, from where one was last picked (on this device) or from the
-   root of the device the games are on */
+/* X: the images, from where one was last picked on the SD card or from the
+   root of the SD card */
 static void image_enter(gui_menu *m, int type)
 {
   char *dir = GetCurrentDirectory();
@@ -395,7 +395,9 @@ static void image_enter(gui_menu *m, int type)
   image_sel = selection;
   image_off = offset;
 
-  device = dir_device(image_rom_dir);
+  /* the covers are on the SD card (the USB drive is only read): start there,
+     Y goes to the USB drive */
+  device = TYPE_SD;
   root = device_root(device);
 
   SetImageFilter(1);
