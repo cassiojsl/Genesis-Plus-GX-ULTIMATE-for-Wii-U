@@ -68,7 +68,7 @@ The covers are decoded once and kept in `covers/.cache/`; that folder can be del
 - Menu font: M+ 1p (free font close to the GameCube/Wii IPL font, which is in their ROM and cannot be read on the Wii U nor shipped).
 - Storage: the SD card and FAT32 USB drives (no DVD drive, no GameCube memory cards). The data folder is `sd:/wiiu/apps/genplusultimate/`, next to the app.
 - GameCube controllers (through the Wii U GameCube adapter), USB pads (Xbox 360) and the USB mouse are not supported yet.
-- Video: the picture is 16:9: ORIGINAL (4:3) keeps the game at 4:3, and PIXEL PERFECT (in place of ORIGINAL (16:9)) draws each pixel of the game as the same whole number of screen pixels. Auto Crop is on (FIT) by default. VSync shows the picture without tearing. The Gamma Correction setting is applied to the game picture in software; the Trap Filter and the Deflickering Filter (Wii video hardware) are not in the menu.
+- Video: the picture is 16:9: ORIGINAL (4:3) keeps the game at 4:3, and PIXEL PERFECT (in place of ORIGINAL (16:9)) draws each pixel of the game as the same whole number of screen pixels. Auto Crop is on (FIT) by default. VSync shows the picture without tearing. The Gamma Correction setting is applied to the game picture in software.
 - Sega 32X: PicoDrive's SH-2 recompiler (Dynamic Recompiler in System > 32X Settings) uses the JIT (codegen) area that Aroma gives to the app. It is on by default, and used only if the JIT area works.
 - It has the fixes of the official Genesis Plus GX up to November 11, 2026.
 
