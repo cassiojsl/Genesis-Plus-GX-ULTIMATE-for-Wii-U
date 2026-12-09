@@ -396,6 +396,20 @@ static SDL_Surface *cover_decode_file(FILE *png_file)
   return rgba;
 }
 
+/* a cover image (PNG or JPEG) as a PNG file, scaled down to fit in a cover when
+   it is bigger; 1 if the file was written */
+int gxCoverSaveScaled(FILE *in, const char *dst)
+{
+  SDL_Surface *s = cover_decode_file(in);
+  int ok;
+
+  if (!s) return 0;
+  ok = (IMG_SavePNG(s, dst) == 0);
+  SDL_FreeSurface(s);
+  if (!ok) remove(dst);
+  return ok;
+}
+
 /* game cover (file) as a texture; src_w and src_h are its size */
 gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h)
 {

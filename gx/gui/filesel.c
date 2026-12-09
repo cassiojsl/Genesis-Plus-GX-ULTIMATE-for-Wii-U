@@ -511,8 +511,6 @@ static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
     return 0;
   }
   gxTextureClose(&tex);
-  (void)w;
-  (void)h;
   fseek(in, 0, SEEK_SET);
 
   snprintf(tmp, sizeof(tmp), "%s/covers", DEFAULT_PATH);
@@ -521,7 +519,13 @@ static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
   mkdir(tmp, S_IRWXU);
 
   buf = (unsigned char *)malloc(65536);
-  if (buf && cover_path_ext(dst, sizeof(dst), DEFAULT_PATH, sys_dir, rom_name,
+  if ((w > COVER_TEX_W) || (h > COVER_TEX_H))
+  {
+    /* bigger than a cover needs: saved smaller, as a PNG */
+    if (cover_path_ext(dst, sizeof(dst), DEFAULT_PATH, sys_dir, rom_name, "png"))
+      ok = gxCoverSaveScaled(in, dst);
+  }
+  else if (buf && cover_path_ext(dst, sizeof(dst), DEFAULT_PATH, sys_dir, rom_name,
                             (dot && !strcasecmp(dot, ".png")) ? "png" : "jpg") && (out = fopen(dst, "wb")))
   {
     ok = 1;
