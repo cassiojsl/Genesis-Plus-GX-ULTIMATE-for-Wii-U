@@ -348,7 +348,7 @@ static SDL_Surface *cover_decode_file(FILE *png_file)
   fseek(png_file, 0, SEEK_END);
   size = ftell(png_file);
   fseek(png_file, 0, SEEK_SET);
-  if ((size < 33) || (size > (16 * 1024 * 1024))) return NULL;
+  if ((size < 33) || (size > (4 * 1024 * 1024))) return NULL;
 
   buf = (u8 *)malloc(size);
   if (!buf) return NULL;

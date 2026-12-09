@@ -507,7 +507,7 @@ static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
   {
     if (in) fclose(in);
     GUI_MsgBoxClose();
-    GUI_WaitPrompt("Set Custom Cover", "Not a PNG or JPG image of up to 8 megapixels");
+    GUI_WaitPrompt("Set Custom Cover", "Not a PNG or JPG image of up to 2 megapixels (4 MB)");
     return 0;
   }
   gxTextureClose(&tex);
