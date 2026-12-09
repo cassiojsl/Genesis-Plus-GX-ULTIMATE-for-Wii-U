@@ -1620,6 +1620,47 @@ static int sharp_copy(const SDL_Rect *src, const SDL_Rect *dst)
   return 1;
 }
 
+/* Scanlines (Video > Scanlines): a dark line between two lines of the game,
+   drawn over the picture. The pattern has two rows per line of the game,
+   clear then dark, stretched smoothly over the picture: a line of the game
+   is a number of screen lines that is not whole (240 lines on 1080 is 4.5),
+   and hard lines would then be of uneven sizes. */
+#define SCAN_TEX_W 8
+static SDL_Texture *scan_tex;
+static int scan_lines;
+
+static void draw_scanlines(int lines, const SDL_Rect *dst, u8 alpha)
+{
+  if ((lines <= 0) || (dst->w <= 0) || (dst->h <= 0)) return;
+
+  if (!scan_tex || (scan_lines != lines))
+  {
+    Uint32 *px = malloc(SCAN_TEX_W * lines * 2 * sizeof(Uint32));
+    int x, y;
+    if (scan_tex) SDL_DestroyTexture(scan_tex);
+    scan_tex = NULL;
+    if (!px) return;
+    scan_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, SCAN_TEX_W, lines * 2);
+    if (!scan_tex)
+    {
+      free(px);
+      return;
+    }
+    for (y = 0; y < lines * 2; y++)
+      for (x = 0; x < SCAN_TEX_W; x++)
+        px[y * SCAN_TEX_W + x] = (y & 1) ? 0xFF000000 : 0x00000000;
+    SDL_UpdateTexture(scan_tex, NULL, px, SCAN_TEX_W * sizeof(Uint32));
+    free(px);
+    SDL_SetTextureBlendMode(scan_tex, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(scan_tex, SDL_ScaleModeLinear);
+    scan_lines = lines;
+  }
+
+  /* 25%, 50%, 75% */
+  SDL_SetTextureAlphaMod(scan_tex, (Uint8)((config.scanlines * 64 * alpha) / 255));
+  SDL_RenderCopy(renderer, scan_tex, NULL, dst);
+}
+
 static void draw_game(u8 alpha)
 {
   const f32 sx = (f32)SCREEN_W / 640.0f, sy = (f32)SCREEN_H / 480.0f;
@@ -1701,6 +1742,9 @@ static void draw_game(u8 alpha)
   {
     SDL_SetTextureScaleMode(screen_tex, SDL_ScaleModeNearest);
   }
+
+  if (config.scanlines)
+    draw_scanlines(src.h / crop_scale(), &dst, alpha);  /* interlaced: the lines of a field */
 
   if (bezel_tex && hole)
   {

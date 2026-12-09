@@ -1250,10 +1250,25 @@ void GUI_TextWindow(gui_menu *parent, char *title, char items[][64], u8 nb_items
 }
 
 /* Option Window (returns selected item) */
+/* the item selected when the next option window opens (then the first again) */
+static int option_window_start;
+
+void GUI_OptionWindowStart(int item)
+{
+  option_window_start = item;
+}
+
+static int option_window_first(int nb_items)
+{
+  int item = (option_window_start < nb_items) ? option_window_start : 0;
+  option_window_start = 0;
+  return item;
+}
+
 int GUI_OptionWindow(gui_menu *parent, char *title, char *infos, char *items[], u8 nb_items)
 {
   int i, ret, quit = 0;
-  int old, selected = 0;
+  int old, selected = option_window_first(nb_items);
   s16 p;
   butn_data button;
 
