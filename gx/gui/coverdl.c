@@ -725,7 +725,7 @@ static int choose_system(gui_menu *parent, int folders)
    0 for B. */
 static int download_window(gui_menu *parent, int *only)
 {
-  char *items[3] = {"Download All", "Download One...", "ROM Folders..."};
+  char *items[3] = {"Download All", "Download by System...", "ROM Folders..."};
   int r, type;
 
   for (;;)

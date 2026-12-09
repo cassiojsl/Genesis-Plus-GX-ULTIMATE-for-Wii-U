@@ -498,7 +498,7 @@ static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
   int w = 0, h = 0, i, ok = 0;
   size_t n;
 
-  GUI_MsgBoxOpen("Set Cover", "Saving...", 1);
+  GUI_MsgBoxOpen("Set Custom Cover", "Saving...", 1);
 
   /* only an image that the browser can show is kept */
   in = fopen(src, "rb");
@@ -507,7 +507,7 @@ static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
   {
     if (in) fclose(in);
     GUI_MsgBoxClose();
-    GUI_WaitPrompt("Set Cover", "Not a PNG or JPG image of up to 8 megapixels");
+    GUI_WaitPrompt("Set Custom Cover", "Not a PNG or JPG image of up to 8 megapixels");
     return 0;
   }
   gxTextureClose(&tex);
@@ -541,7 +541,7 @@ static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
   gxCoverIndexReset();
   GUI_MsgBoxClose();
   if (!ok)
-    GUI_WaitPrompt("Set Cover", "Cannot save the cover");
+    GUI_WaitPrompt("Set Custom Cover", "Cannot save the cover");
   return ok;
 }
 #endif
@@ -681,12 +681,21 @@ static void selector_cb(void)
     {
       btn[n].key = &key_x;
       btn[n].png = Key_X_wii_png;
-      strcpy(btn[n].text, "Set Cover");
+      strcpy(btn[n].text, "Set Custom Cover");
       n++;
     }
 
     for (i = 0; i < n; i++)
       total += 34 + FONT_getWidth(btn[i].text, 16) + ((i > 0) ? 20 : 0);
+
+    /* too wide for the room: the device button keeps only its name, [SD] or [USB] */
+    if ((n > 1) && (total > hi - lo) && !strncmp(btn[0].text, "Device [", 8))
+    {
+      memmove(btn[0].text, btn[0].text + 7, strlen(btn[0].text + 7) + 1);
+      total = 0;
+      for (i = 0; i < n; i++)
+        total += 34 + FONT_getWidth(btn[i].text, 16) + ((i > 0) ? 20 : 0);
+    }
 
     /* in the middle of the screen, or in the middle of the room that Back and A leave */
     x = 320 - total / 2;
@@ -1172,7 +1181,7 @@ int FileSelector(int type)
       if (image_mode)
       {
         /* Set Cover: this image */
-        strcpy(action_select.comment,"Set Cover");
+        strcpy(action_select.comment,"Set Custom Cover");
       }
       else
 #endif
