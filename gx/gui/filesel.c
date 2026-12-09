@@ -48,6 +48,7 @@
 #include "wiiu_bridge.h"
 #include "browsedev.h"
 #include "Key_Y_wii_png.h"
+#include "Key_X_wii_png.h"
 #include <sys/stat.h>
 #endif
 
@@ -157,9 +158,11 @@ static int cover_on = 0;
 /* the device button (Y): SD / USB, only in the "SD + USB" setting */
 static int device_btn = 0;
 static gx_texture *key_y = NULL;  /* the Y icon, same style as the B and A ones */
+static gx_texture *key_x = NULL;  /* the X icon, Choose Folder */
 
-/* Download Covers, Choose Folder: the browser picks the folder it shows (Y,
-   or A on a file) instead of loading a game; FileSelector returns -2 */
+/* Download Covers, Choose Folder: the browser picks the folder it shows (X,
+   or A on a file) instead of loading a game; FileSelector returns -2. Y
+   still changes the device. */
 static int pick_folder = 0;
 
 static const char *place_name(int device)
@@ -448,16 +451,8 @@ static void selector_cb(void)
   }
 
 #ifdef HW_WUP
-  if (pick_folder)
-  {
-    if (!key_y)
-      key_y = gxTextureOpenPNG(Key_Y_wii_png, 0);
-    if (key_y)
-      gxDrawTexture(key_y, 250, 422, 28, 28, 255);
-    FONT_write("Use this folder", 16, 284, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
-  }
   /* device button: where the list comes from */
-  else if (device_btn)
+  if (device_btn)
   {
     if (!key_y)
       key_y = gxTextureOpenPNG(Key_Y_wii_png, 0);
@@ -465,6 +460,17 @@ static void selector_cb(void)
       gxDrawTexture(key_y, 250, 422, 28, 28, 255);
     sprintf(text, "Device [%s]", place_name(browse_device_get()));
     FONT_write(text, 16, 284, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
+  }
+
+  /* Choose Folder: after the device button when there is one */
+  if (pick_folder)
+  {
+    int x = device_btn ? 400 : 250;
+    if (!key_x)
+      key_x = gxTextureOpenPNG(Key_X_wii_png, 0);
+    if (key_x)
+      gxDrawTexture(key_x, x, 422, 28, 28, 255);
+    FONT_write("Use this folder", 16, x + 34, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
   }
 #endif
 }  
@@ -498,7 +504,7 @@ int FileSelector(int type)
 
 #ifdef HW_WUP
   /* the device button is for the browsers of a system, in the settings that switch places */
-  device_btn = (type >= 0) && (type < FILETYPE_MAX) && bd_is_cycling(config.l_device) && !pick_folder;
+  device_btn = (type >= 0) && (type < FILETYPE_MAX) && bd_is_cycling(config.l_device);
 #endif
 
   /* Background overlay */
@@ -1057,7 +1063,7 @@ int FileSelector(int type)
 
 #ifdef HW_WUP
     /* Choose Folder: the folder being shown */
-    else if (pick_folder && (p & PAD_BUTTON_Y))
+    else if (pick_folder && (p & PAD_BUTTON_X))
     {
       gxTextureClose(&bar_over.texture);
       gxTextureClose(&dir_icon.texture);
@@ -1309,7 +1315,7 @@ void UpdateSelector(u32 max)
  * FolderSelector
  *
  * Download Covers, Choose Folder: the browser of a system, but it picks the
- * folder it shows (Y, or A on a file) instead of loading a game. out is the
+ * folder it shows (X, or A on a file) instead of loading a game. out is the
  * folder, "sd:/Sega CD/". The last folder of the system, where the ROM
  * browser opens, is left as it was. Returns 1 if a folder was picked.
  ****************************************************************************/

@@ -631,7 +631,7 @@ static void folder_text(char *out, size_t size, const char *path)
 }
 
 /* The window of one system: download, or pick the folder the games are in
-   (the ROM browser, Y on the folder) or go back to the last folder of the
+   (the ROM browser, X on the folder) or go back to the last folder of the
    ROM browser. Returns 1 to download, 0 for B. */
 static int system_window(gui_menu *parent, int type)
 {
