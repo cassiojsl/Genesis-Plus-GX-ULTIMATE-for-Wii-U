@@ -99,7 +99,9 @@
 #include "autocrop.h"
 #include "bezel.h"
 #include "cover.h"
+#include "coverindex.h"
 #include <sys/stat.h>
+#include <dirent.h>
 #include <coreinit/thread.h>
 #include <coreinit/core.h>
 #include <coreinit/semaphore.h>
@@ -475,16 +477,65 @@ static void cover_cache_write(const char *dir, const char *path, SDL_Surface *s,
 /* covers/<system>/<game>.png, .jpg or .jpeg */
 static const char *const cover_ext[3] = {"png", "jpg", "jpeg"};
 
-int gxCoverExists(const char *dir, const char *rom_name)
+/* The covers that exist, read once for each covers folder: the browser asks
+   for every game it passes, and asking the card or the drive each time was
+   slow. On a FAT drive a name that is not there makes it read the whole
+   folder, and it waits for the thread that is reading a cover. The index is
+   read again when the browser opens (gxCoverIndexReset) and after the
+   covers are downloaded. */
+#define COVER_DIRS 8
+
+static struct
+{
+  char dir[8];       /* "md", "cd", ... */
+  int built;
+  cover_index ix;
+} cover_dirs[COVER_DIRS];
+
+static cover_index *cover_index_of(const char *dir)
 {
   char path[MAXPATHLEN];
-  struct stat st;
-  int i;
+  DIR *d;
+  struct dirent *e;
+  int i, slot = -1;
 
-  for (i = 0; i < 3; i++)
-    if (cover_path_ext(path, sizeof(path), DEFAULT_PATH, dir, rom_name, cover_ext[i]) && !stat(path, &st))
-      return 1;
-  return 0;
+  for (i = 0; i < COVER_DIRS; i++)
+  {
+    if (cover_dirs[i].built && !strcmp(cover_dirs[i].dir, dir)) return &cover_dirs[i].ix;
+    if (!cover_dirs[i].built && (slot < 0)) slot = i;
+  }
+  if ((slot < 0) || (strlen(dir) >= sizeof(cover_dirs[slot].dir))) return NULL;
+
+  strcpy(cover_dirs[slot].dir, dir);
+  cover_index_init(&cover_dirs[slot].ix);
+  cover_dirs[slot].built = 1;  /* also when the folder is not there: not asked again */
+  snprintf(path, sizeof(path), "%s/covers/%s", DEFAULT_PATH, dir);
+  d = opendir(path);
+  if (d)
+  {
+    while ((e = readdir(d)))
+      if (e->d_name[0] != '.')
+        cover_index_add(&cover_dirs[slot].ix, e->d_name);
+    closedir(d);
+  }
+  wiiu_log("covers %s: %d in the folder", dir, cover_dirs[slot].ix.count);
+  return &cover_dirs[slot].ix;
+}
+
+int gxCoverExists(const char *dir, const char *rom_name)
+{
+  cover_index *ix = cover_index_of(dir);
+  return ix ? cover_index_has(ix, rom_name) : 0;
+}
+
+void gxCoverIndexReset(void)
+{
+  int i;
+  for (i = 0; i < COVER_DIRS; i++)
+  {
+    if (cover_dirs[i].built) cover_index_free(&cover_dirs[i].ix);
+    cover_dirs[i].built = 0;
+  }
 }
 
 /* the surface of a cover: from the cache, or decoded (and cached) */

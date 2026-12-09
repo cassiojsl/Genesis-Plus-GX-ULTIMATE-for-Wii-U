@@ -532,6 +532,9 @@ int FileSelector(int type)
   labels_hidden = 0;
   cover_skip_sel = -1;
   cover_serial++;
+#ifdef HW_WUP
+  gxCoverIndexReset();  /* the covers that exist, read again */
+#endif
 
   /* System ROM selection */
   if (type >= FILETYPE_MAX)

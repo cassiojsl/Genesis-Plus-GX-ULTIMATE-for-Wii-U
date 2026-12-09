@@ -963,6 +963,7 @@ void coverdl_run(gui_menu *parent)
 
   wiiu_net_set_cancel(NULL);
   GUI_MsgBoxHint("");
+  gxCoverIndexReset();  /* the covers that were saved show in the browser */
   dl_log("saved %d, not found %d, errors %d%s", saved, missing, errors, stop ? ", stopped" : "");
   if (dl_log_file) fclose(dl_log_file);
   dl_log_file = NULL;
