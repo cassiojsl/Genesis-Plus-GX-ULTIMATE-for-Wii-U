@@ -146,6 +146,20 @@ static char *fileDir;
 /* current device */
 static int deviceType = -1;
 
+/* Wii U, Set Cover: the list has the folders and the images only */
+static int image_filter = 0;
+
+void SetImageFilter(int on)
+{
+  image_filter = on;
+}
+
+static int is_image(const char *name)
+{
+  const char *dot = strrchr(name, '.');
+  return dot && (!strcasecmp(dot, ".png") || !strcasecmp(dot, ".jpg") || !strcasecmp(dot, ".jpeg"));
+}
+
 /* current file type */
 static int fileType = -1;
 
@@ -307,6 +321,12 @@ int ParseDirectory(void)
     /* next entry */
     entry = readdir(dir);
     if (entry == NULL)
+    {
+      continue;
+    }
+
+    /* Set Cover: only folders and images */
+    if (image_filter && (entry->d_type != DT_DIR) && !is_image(entry->d_name))
     {
       continue;
     }

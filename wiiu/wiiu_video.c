@@ -575,13 +575,26 @@ static int cover_state;                  /* 0 not made, 1 thread running, -1 no 
 
 static int cover_req_id, cover_req_pending;
 static char cover_req_dir[8], cover_req_rom[MAXPATHLEN];
+static char cover_req_path[MAXPATHLEN];  /* an image file: set, the dir and the rom are not used */
 static int cover_res_id, cover_res_ready;
 static SDL_Surface *cover_res_surf;
+
+/* any image file (Set Cover, to see it before it is picked): not cached */
+static SDL_Surface *cover_load_path(const char *path)
+{
+  FILE *f = fopen(path, "rb");
+  SDL_Surface *s;
+
+  if (!f) return NULL;
+  s = cover_decode_file(f);
+  fclose(f);
+  return s;
+}
 
 static void cover_work(void)
 {
   int id;
-  char dir[8], rom[MAXPATHLEN];
+  char dir[8], rom[MAXPATHLEN], path[MAXPATHLEN];
   SDL_Surface *s;
 
   OSLockMutex(&cover_mtx);
@@ -594,9 +607,10 @@ static void cover_work(void)
   id = cover_req_id;
   memcpy(dir, cover_req_dir, sizeof(dir));
   memcpy(rom, cover_req_rom, sizeof(rom));
+  memcpy(path, cover_req_path, sizeof(path));
   OSUnlockMutex(&cover_mtx);
 
-  s = cover_load(dir, rom);
+  s = path[0] ? cover_load_path(path) : cover_load(dir, rom);
 
   OSLockMutex(&cover_mtx);
   if (cover_res_surf) SDL_FreeSurface(cover_res_surf);
@@ -638,7 +652,7 @@ static void cover_thread_stop(void)
   cover_state = -1;  /* no new thread: covers are then loaded in the menu */
 }
 
-void gxCoverRequest(int id, const char *dir, const char *rom_name)
+static void cover_request(int id, const char *dir, const char *rom_name, const char *path)
 {
   if (cover_state == 0)
   {
@@ -663,12 +677,23 @@ void gxCoverRequest(int id, const char *dir, const char *rom_name)
   cover_req_pending = 1;
   snprintf(cover_req_dir, sizeof(cover_req_dir), "%s", dir);
   snprintf(cover_req_rom, sizeof(cover_req_rom), "%s", rom_name);
+  snprintf(cover_req_path, sizeof(cover_req_path), "%s", path);
   OSUnlockMutex(&cover_mtx);
 
   if (cover_state == 1)
     OSSignalSemaphore(&cover_go);
   else
     cover_work();
+}
+
+void gxCoverRequest(int id, const char *dir, const char *rom_name)
+{
+  cover_request(id, dir, rom_name, "");
+}
+
+void gxCoverRequestPath(int id, const char *path)
+{
+  cover_request(id, "", "", path);
 }
 
 /* 0: nothing new, 1: *tex is the cover of request *id, 2: request *id has no

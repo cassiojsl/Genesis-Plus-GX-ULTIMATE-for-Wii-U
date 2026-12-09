@@ -351,6 +351,156 @@ static const char *Cart_dir[FILETYPE_MAX] =
   "32x"
 };
 
+#ifdef HW_WUP
+/* Set Cover (X on a game): the browser lists the folders and the images, the
+   one picked is copied as the cover of the game. The folder of the games and
+   the place in its list are kept to go back to. */
+static int image_mode = 0;
+static int cover_btn_ok = 0;                  /* a browser of a system: X sets a cover */
+static char image_rom_dir[MAXPATHLEN];        /* the folder of the games */
+static char image_last_dir[MAXPATHLEN];       /* where an image was last picked */
+static char image_game[MAXPATHLEN];           /* file name of the game */
+static int image_ctype;                       /* its system */
+static int image_sel, image_off;              /* its place in the list */
+
+/* "sd:/", "usb:/": Back cancels there */
+static int dir_is_root(const char *dir)
+{
+  int size = (int)strlen(dir);
+  return !((size > 1) && (dir[size - 2] != ':'));
+}
+
+/* X: the images, from where one was last picked (on this device) or from the
+   root of the device the games are on */
+static void image_enter(gui_menu *m, int type)
+{
+  char *dir = GetCurrentDirectory();
+  char root[16];
+  const char *colon;
+
+  snprintf(image_rom_dir, sizeof(image_rom_dir), "%s", dir);
+  snprintf(image_game, sizeof(image_game), "%s", filelist[selection].filename);
+  image_ctype = type;
+  image_sel = selection;
+  image_off = offset;
+
+  colon = strchr(image_rom_dir, ':');
+  snprintf(root, sizeof(root), "%.*s/", colon ? (int)(colon - image_rom_dir + 1) : 0, image_rom_dir);
+
+  SetImageFilter(1);
+  if (image_last_dir[0] && !strncmp(image_last_dir, root, strlen(root)))
+    snprintf(dir, MAXPATHLEN, "%s", image_last_dir);
+  else
+    snprintf(dir, MAXPATHLEN, "%s", root);
+  maxfiles = ParseDirectory();
+  if (maxfiles < 0)
+  {
+    snprintf(dir, MAXPATHLEN, "%s", root);
+    maxfiles = ParseDirectory();
+  }
+  if (maxfiles < 0)
+  {
+    /* nothing to browse: back to the games */
+    SetImageFilter(0);
+    snprintf(dir, MAXPATHLEN, "%s", image_rom_dir);
+    maxfiles = ParseDirectory();
+    if (maxfiles < 0) maxfiles = 0;
+    return;
+  }
+
+  selection = offset = 0;
+  image_mode = 1;
+  strcpy(m->title, "Choose Cover Image");
+  cover_hide();
+  cover_hide_labels();
+}
+
+/* back to the games, in the folder and the place of the game */
+static void image_leave(gui_menu *m)
+{
+  char *dir = GetCurrentDirectory();
+
+  snprintf(image_last_dir, sizeof(image_last_dir), "%s", dir);
+  SetImageFilter(0);
+  snprintf(dir, MAXPATHLEN, "%s", image_rom_dir);
+  maxfiles = ParseDirectory();
+  if (maxfiles < 0) maxfiles = 0;
+  if (image_sel < maxfiles)
+  {
+    selection = image_sel;
+    offset = image_off;
+  }
+  else
+  {
+    selection = offset = 0;
+  }
+  image_mode = 0;
+  strcpy(m->title, "Game Selection");
+  cover_hide();
+  strcpy(m->helpers[0]->comment, dir_is_root(dir) ? "Exit" : "Previous Directory");
+}
+
+/* the image as the cover of the game: covers/<system>/<game>.png (or .jpg),
+   and the other kinds the game had are removed. Returns 1 if it was done. */
+static int cover_set(const char *src, const char *sys_dir, const char *rom_name)
+{
+  static const char *const exts[3] = {"png", "jpg", "jpeg"};
+  char dst[MAXPATHLEN], tmp[MAXPATHLEN];
+  unsigned char *buf;
+  const char *dot = strrchr(src, '.');
+  FILE *in, *out;
+  gx_texture *tex;
+  int w = 0, h = 0, i, ok = 0;
+  size_t n;
+
+  GUI_MsgBoxOpen("Set Cover", "Saving...", 1);
+
+  /* only an image that the browser can show is kept */
+  in = fopen(src, "rb");
+  tex = in ? gxTextureOpenCover(in, &w, &h) : NULL;
+  if (!tex)
+  {
+    if (in) fclose(in);
+    GUI_MsgBoxClose();
+    GUI_WaitPrompt("Set Cover", "Not a PNG or JPG image of up to 8 megapixels");
+    return 0;
+  }
+  gxTextureClose(&tex);
+  (void)w;
+  (void)h;
+  fseek(in, 0, SEEK_SET);
+
+  snprintf(tmp, sizeof(tmp), "%s/covers", DEFAULT_PATH);
+  mkdir(tmp, S_IRWXU);
+  snprintf(tmp, sizeof(tmp), "%s/covers/%s", DEFAULT_PATH, sys_dir);
+  mkdir(tmp, S_IRWXU);
+
+  buf = (unsigned char *)malloc(65536);
+  if (buf && cover_path_ext(dst, sizeof(dst), DEFAULT_PATH, sys_dir, rom_name,
+                            (dot && !strcasecmp(dot, ".png")) ? "png" : "jpg") && (out = fopen(dst, "wb")))
+  {
+    ok = 1;
+    while ((n = fread(buf, 1, 65536, in)) > 0)
+      if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
+    if (fclose(out)) ok = 0;
+    if (!ok) remove(dst);
+  }
+
+  /* the cover was saved: the other kinds the game had would be shown before it */
+  for (i = 0; ok && (i < 3); i++)
+    if (cover_path_ext(tmp, sizeof(tmp), DEFAULT_PATH, sys_dir, rom_name, exts[i]) && strcmp(tmp, dst))
+      remove(tmp);
+  free(buf);
+  fclose(in);
+
+  gxCoverIndexReset();
+  GUI_MsgBoxClose();
+  if (!ok)
+    GUI_WaitPrompt("Set Cover", "Cannot save the cover");
+  return ok;
+}
+#endif
+
 static gui_image dir_icon;
 static gui_image bar_over;
 
@@ -451,26 +601,53 @@ static void selector_cb(void)
   }
 
 #ifdef HW_WUP
-  /* device button: where the list comes from */
-  if (device_btn)
+  /* the buttons of the bottom row, between Back (left) and the A button
+     (right): the device (Y), and X for Choose Folder or Set Cover. In the
+     middle of the screen, and not over the texts of Back and A. */
   {
-    if (!key_y)
-      key_y = gxTextureOpenPNG(Key_Y_wii_png, 0);
-    if (key_y)
-      gxDrawTexture(key_y, 250, 422, 28, 28, 255);
-    sprintf(text, "Device [%s]", place_name(browse_device_get()));
-    FONT_write(text, 16, 284, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
-  }
+    struct { gx_texture **key; const u8 *png; char text[40]; } btn[2];
+    int n = 0, i, total = 0, x;
+    int lo = action_cancel.x + action_cancel.w + 6 + FONT_getWidth(action_cancel.comment, 16) + 10;
+    int hi = action_select.x - 6 - FONT_getWidth(action_select.comment, 16) - 10;
 
-  /* Choose Folder: after the device button when there is one */
-  if (pick_folder)
-  {
-    int x = device_btn ? 400 : 250;
-    if (!key_x)
-      key_x = gxTextureOpenPNG(Key_X_wii_png, 0);
-    if (key_x)
-      gxDrawTexture(key_x, x, 422, 28, 28, 255);
-    FONT_write("Use this folder", 16, x + 34, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
+    if (device_btn && !image_mode)
+    {
+      btn[n].key = &key_y;
+      btn[n].png = Key_Y_wii_png;
+      sprintf(btn[n].text, "Device [%s]", place_name(browse_device_get()));
+      n++;
+    }
+    if (pick_folder)
+    {
+      btn[n].key = &key_x;
+      btn[n].png = Key_X_wii_png;
+      strcpy(btn[n].text, "Use this folder");
+      n++;
+    }
+    else if (cover_btn_ok && !image_mode && (maxfiles > 0) && !filelist[selection].flags)
+    {
+      btn[n].key = &key_x;
+      btn[n].png = Key_X_wii_png;
+      strcpy(btn[n].text, "Set Cover");
+      n++;
+    }
+
+    for (i = 0; i < n; i++)
+      total += 34 + FONT_getWidth(btn[i].text, 16) + ((i > 0) ? 24 : 0);
+    x = 320 - total / 2;
+    if (x + total > hi) x = hi - total;
+    if (x < lo) x = lo;
+
+    for (i = 0; i < n; i++)
+    {
+      if (i > 0) x += 24;
+      if (!*btn[i].key)
+        *btn[i].key = gxTextureOpenPNG(btn[i].png, 0);
+      if (*btn[i].key)
+        gxDrawTexture(*btn[i].key, x, 422, 28, 28, 255);
+      FONT_write(btn[i].text, 16, x + 34, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
+      x += 34 + FONT_getWidth(btn[i].text, 16);
+    }
   }
 #endif
 }  
@@ -505,6 +682,9 @@ int FileSelector(int type)
 #ifdef HW_WUP
   /* the device button is for the browsers of a system, in the settings that switch places */
   device_btn = (type >= 0) && (type < FILETYPE_MAX) && bd_is_cycling(config.l_device);
+  cover_btn_ok = (type >= 0) && (type < FILETYPE_MAX) && !pick_folder;
+  image_mode = 0;
+  SetImageFilter(0);
 #endif
 
   /* Background overlay */
@@ -734,6 +914,27 @@ int FileSelector(int type)
 
   while (1)
   {
+#ifdef HW_WUP
+    /* Set Cover: the image under the bar, in the frame of the cover */
+    if (image_mode && (old != selection))
+    {
+      old = selection;
+      string_offset = 0;
+      cover_wait = 0;
+      cover_serial++;
+      if ((maxfiles > 0) && !filelist[selection].flags)
+      {
+        char path[MAXPATHLEN];
+        snprintf(path, sizeof(path), "%s%s", GetCurrentDirectory(), filelist[selection].filename);
+        gxCoverRequestPath(cover_serial, path);
+      }
+      else
+      {
+        cover_hide();
+      }
+    }
+    else
+#endif
     /* ROM file snapshot/database */
     if (old != selection)
     {
@@ -870,6 +1071,13 @@ int FileSelector(int type)
           cover_install(rtex, rw, rh);
           cover_hide_labels();
         }
+#ifdef HW_WUP
+        else if (image_mode)
+        {
+          /* Set Cover: not an image the browser can show */
+          cover_hide();
+        }
+#endif
         else
         {
           /* no usable cover: the label and the screenshot, as for a game without one */
@@ -882,6 +1090,12 @@ int FileSelector(int type)
         gxTextureClose(&rtex);
       }
     }
+#endif
+
+#ifdef HW_WUP
+    /* Set Cover: Back cancels at the root of the device */
+    if (image_mode)
+      strcpy(m->helpers[0]->comment, dir_is_root(GetCurrentDirectory()) ? "Cancel" : "Previous Directory");
 #endif
 
     /* update Action button helper */
@@ -898,6 +1112,14 @@ int FileSelector(int type)
     else
     {
       /* this is a ROM file */
+#ifdef HW_WUP
+      if (image_mode)
+      {
+        /* Set Cover: this image */
+        strcpy(action_select.comment,"Set Cover");
+      }
+      else
+#endif
       if (offset_ != -1)
       {
         /* System ROM browser */
@@ -1046,6 +1268,15 @@ int FileSelector(int type)
       }
     }
 
+#ifdef HW_WUP
+    /* Set Cover: HOME, or Back at the root of the device, goes back to the games */
+    else if (image_mode && ((p & PAD_TRIGGER_Z) || ((p & PAD_BUTTON_B) && dir_is_root(GetCurrentDirectory()))))
+    {
+      image_leave(m);
+      old = -1;
+    }
+#endif
+
     /* quit */
     else if (p & PAD_TRIGGER_Z)
     {
@@ -1076,8 +1307,17 @@ int FileSelector(int type)
 #endif
 
 #ifdef HW_WUP
+    /* Set Cover: X on a game picks an image for it */
+    else if (cover_btn_ok && !image_mode && (p & PAD_BUTTON_X) && (maxfiles > 0) && !filelist[selection].flags)
+    {
+      image_enter(m, type);
+      old = -1;
+    }
+#endif
+
+#ifdef HW_WUP
     /* change device (USB and SD + USB settings) */
-    else if ((p & PAD_BUTTON_Y) && device_btn && (offset_ == -1))
+    else if ((p & PAD_BUTTON_Y) && device_btn && !image_mode && (offset_ == -1))
     {
       u32 max = 0;
       string_offset = 0;
@@ -1105,6 +1345,21 @@ int FileSelector(int type)
     }
 #endif
 
+#ifdef HW_WUP
+    /* Set Cover: the image under the bar is the cover of the game */
+    else if (image_mode && (p & PAD_BUTTON_A) && (maxfiles > 0) && !filelist[selection].flags)
+    {
+      char src[MAXPATHLEN];
+      snprintf(src, sizeof(src), "%s%s", GetCurrentDirectory(), filelist[selection].filename);
+      if (cover_set(src, Cart_dir[image_ctype], image_game))
+      {
+        cover_skip_sel = -1;
+        image_leave(m);
+      }
+      old = -1;
+    }
+#endif
+
     /* previous directory */
     else if (p & PAD_BUTTON_B)
     {
@@ -1121,7 +1376,11 @@ int FileSelector(int type)
       }
 
       /* the first Back of a climb: this is the folder to remember */
+#ifdef HW_WUP
+      if (!back_streak && (offset_ == -1) && !image_mode)
+#else
       if (!back_streak && (offset_ == -1))
+#endif
       {
         strncpy(back_start_dir, GetCurrentDirectory(), MAXPATHLEN - 1);
         back_start_dir[MAXPATHLEN - 1] = 0;
