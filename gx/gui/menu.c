@@ -2407,6 +2407,7 @@ static void videomenu ()
 #ifdef HW_WUP
   /* the Wii U has no INTERLACED mode: it acts as PROGRESSIVE (old settings files) */
   if (config.render == 1) config.render = 2;
+  strcpy(items[0].comment, "PROGRESSIVE: full height in interlaced games");
 #endif
   if (config.render == 1)
     sprintf (items[0].text,"Display: INTERLACED");
