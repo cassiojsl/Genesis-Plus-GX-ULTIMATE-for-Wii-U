@@ -2307,6 +2307,16 @@ static void update_gamma(void)
 #define BEZEL_ITEM (VI_OFFSET - 2)
 #define SCANLINES_ITEM (VI_OFFSET - 1)
 
+#ifdef HW_WUP
+/* the Scanlines window (as the Gamma Correction one): the game picture is
+   behind it with the scanlines of the value shown */
+static s16 scanlines_percent;
+static void update_scanlines(void)
+{
+  config.scanlines = scanlines_percent / 25;
+}
+#endif
+
 static void scanlines_text(gui_item *item)
 {
   if (config.scanlines)
@@ -2688,7 +2698,32 @@ static void videomenu ()
 #ifdef HW_WUP
       case SCANLINES_ITEM: /*** scanlines: OFF, 25%, 50%, 75% ***/
       {
-        config.scanlines = (config.scanlines + 1) % 4;
+        if (system_hw)
+        {
+          /* a window over the game picture: the change is seen as it is made */
+          scanlines_percent = config.scanlines * 25;
+          state[0] = m->arrows[0]->state;
+          state[1] = m->arrows[1]->state;
+          m->max_buttons = 0;
+          m->max_images = 0;
+          m->arrows[0]->state = 0;
+          m->arrows[1]->state = 0;
+          m->screenshot = 255;
+          strcpy(m->title,"");
+          GUI_OptionBox(m,update_scanlines,"Scanlines",(void *)&scanlines_percent,25,0,75,1);
+          update_scanlines();
+          m->max_buttons = 4;
+          m->max_images = 6;
+          m->arrows[0]->state = state[0];
+          m->arrows[1]->state = state[1];
+          m->screenshot = 0;
+          strcpy(m->title,"Video Settings");
+        }
+        else
+        {
+          /* no game: the picture is not there to see */
+          config.scanlines = (config.scanlines + 1) % 4;
+        }
         scanlines_text(&items[SCANLINES_ITEM]);
         break;
       }
