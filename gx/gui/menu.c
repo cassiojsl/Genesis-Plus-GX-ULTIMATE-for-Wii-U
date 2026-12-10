@@ -4456,7 +4456,7 @@ static int loadgamemenu ()
 
 #ifdef HW_WUP
   /* the recent games (of any system): X, in the middle of the bottom row */
-  m->key_x = "Recent";
+  m->key_x = "Recent games";
 #endif
 
   /* the menu music, silent in the menu of a game, plays here again */
