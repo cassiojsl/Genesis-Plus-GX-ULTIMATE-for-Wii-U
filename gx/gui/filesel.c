@@ -159,6 +159,7 @@ static int cover_on = 0;
 static int device_btn = 0;
 static gx_texture *key_y = NULL;  /* the Y icon, same style as the B and A ones */
 static gx_texture *key_x = NULL;  /* the X icon, Choose Folder */
+static int sel_type = -1;         /* the system of the browser that is open (-1: recent games) */
 
 /* Download Covers, Choose Folder: the browser picks the folder it shows (X,
    or A on a file) instead of loading a game; FileSelector returns -2. Y
@@ -174,7 +175,7 @@ static const char *place_name(int device)
    folder of the system there; returns 1 if the list changed */
 static int device_switch(int type, u32 *max)
 {
-  int cur = browse_device_get();
+  int cur = browse_device_get(type);
   int next = bd_next(config.l_device, cur);
   int n;
 
@@ -194,7 +195,7 @@ static int device_switch(int type, u32 *max)
     *max = (n > 0) ? n : 0;
     return 0;
   }
-  browse_device_set(next);
+  browse_device_set(type, next);
   *max = n;
   return 1;
 }
@@ -658,7 +659,7 @@ static void selector_cb(void)
     {
       btn[n].key = &key_y;
       btn[n].png = Key_Y_wii_png;
-      sprintf(btn[n].text, "Device [%s]", place_name(browse_device_get()));
+      sprintf(btn[n].text, "Device [%s]", place_name(browse_device_get(sel_type)));
       n++;
     }
     if (pick_folder)
@@ -736,6 +737,7 @@ int FileSelector(int type)
 #endif
 
 #ifdef HW_WUP
+  sel_type = type;
   /* the device button is for the browsers of a system, in the settings that switch places */
   device_btn = (type >= 0) && (type < FILETYPE_MAX) && bd_is_cycling(config.l_device);
   cover_btn_ok = (type >= 0) && (type < FILETYPE_MAX) && !pick_folder;
@@ -1666,7 +1668,7 @@ int FolderSelector(int type, char *out, size_t size)
   for (dev = TYPE_SD; dev <= TYPE_USB; dev++)
     snprintf(keep[dev], MAXPATHLEN, "%s", CONFIG_LASTDIR(type, dev));
 
-  if (OpenDirectory(browse_device_get(), type))
+  if (OpenDirectory(browse_device_get(type), type))
   {
     pick_folder = 1;
     if (FileSelector(type) == -2)

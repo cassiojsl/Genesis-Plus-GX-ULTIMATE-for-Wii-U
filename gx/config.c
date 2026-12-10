@@ -81,6 +81,7 @@
 #define CONFIG_SIZE_BEFORE_Z80_AUTO_OC ((offsetof(t_config, z80_auto_overclock) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_PLACE ((offsetof(t_config, l_place) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_SCANLINES ((offsetof(t_config, scanlines) + 3) & ~3)
+#define CONFIG_SIZE_BEFORE_PERSYS ((offsetof(t_config, l_per_system) + 3) & ~3)
 
 t_config config;
 
@@ -99,7 +100,7 @@ static int config_load(void)
         (size != CONFIG_SIZE_BEFORE_BEZEL) && (size != CONFIG_SIZE_BEFORE_MUSIC) && (size != CONFIG_SIZE_BEFORE_32X) &&
         (size != CONFIG_SIZE_BEFORE_32X_SETTINGS) && (size != CONFIG_SIZE_BEFORE_32X_FRAMESKIP) &&
         (size != CONFIG_SIZE_BEFORE_Z80_AUTO_OC) && (size != CONFIG_SIZE_BEFORE_PLACE) &&
-        (size != CONFIG_SIZE_BEFORE_SCANLINES))
+        (size != CONFIG_SIZE_BEFORE_SCANLINES) && (size != CONFIG_SIZE_BEFORE_PERSYS))
     {
       fclose(fp);
       return 0;
@@ -177,6 +178,19 @@ static int config_load(void)
     if ((size <= (long)offsetof(t_config, game_files_only)) || (config.game_files_only > 1))
     {
       config.game_files_only = 1;  /* Show All Files: OFF */
+    }
+    if ((size <= (long)offsetof(t_config, l_per_system)) || (config.l_per_system > 1))
+    {
+      config.l_per_system = 0;
+    }
+    {
+      int sys;
+      for (sys = 0; sys < FILETYPE_MAX; sys++)
+      {
+        /* an older file: every system keeps the place it had */
+        if ((size <= (long)offsetof(t_config, l_place_sys)) || (config.l_place_sys[sys] > 1))
+          config.l_place_sys[sys] = config.l_place;
+      }
     }
     /* 32X settings: the defaults set before for older files, else checked */
     pico32x_config_check();
@@ -279,6 +293,8 @@ void config_default(void)
   config.l_place = 0;
   config.scanlines = 0;
   config.game_files_only = 1;  /* Show All Files: OFF */
+  config.l_per_system = 0;
+  memset(config.l_place_sys, 0, sizeof(config.l_place_sys));
 
   /* video options */
   config.xshift   = 0;

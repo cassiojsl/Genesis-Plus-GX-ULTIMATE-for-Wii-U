@@ -164,6 +164,8 @@ typedef struct
   uint8 l_place;               /* Wii U, ROM Load Device SD + USB: where the browser was last (TYPE_SD, TYPE_USB) */
   uint8 scanlines;             /* Wii U: scanlines over the game: 0 off, 1-3 25%, 50%, 75% */
   uint8 game_files_only;       /* Wii U, Show All Files OFF: the ROM browser shows only the game files of the system (gx/utils/romext.h); 0, every file */
+  uint8 l_per_system;          /* Wii U, ROM Load Device SD + USB: 1, each system keeps its own place (l_place_sys) */
+  uint8 l_place_sys[FILETYPE_MAX];  /* the place (TYPE_SD, TYPE_USB) of each system: MD, CD, MS, GG, SG, 32X */
 } t_config;
 
 /* The last directory of a file type: the 32X one was added at the end of

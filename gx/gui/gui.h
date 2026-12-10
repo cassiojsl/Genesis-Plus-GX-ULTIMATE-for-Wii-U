@@ -132,7 +132,11 @@ typedef struct
   gui_item *helpers[2];       /* left & right key comments          */
   gui_butn *arrows[2];        /* arrows buttons                     */
   void (*cb)(void);           /* specific draw callback */
+  const char *key_x;          /* Wii U: text of an X key at the bottom, between the side comments (NULL: none) */
 } gui_menu;
+
+/* GUI_RunMenu result when X is pressed in a menu with key_x */
+#define GUI_KEY_X (-100)
 
 typedef struct 
 {

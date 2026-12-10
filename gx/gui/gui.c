@@ -65,6 +65,11 @@ static int md_keys(void)
 #endif
 
 #ifdef HW_WUP
+#include "Key_X_wii_png.h"
+static gx_texture *key_x_tex = NULL;  /* the X icon of menu->key_x */
+#endif
+
+#ifdef HW_WUP
 /* Wii U widescreen menu (wiiu/wiiu_video.c): what is at the sides of the
    Wii screen stays at the sides of the 16:9 picture (title, key helpers,
    logo, Play / Shot / Info), the rest is centered */
@@ -136,6 +141,30 @@ static void draw_helpers(gui_menu *menu)
     }
   }
   ANCHOR(0);
+
+#ifdef HW_WUP
+  /* the X key (menu->key_x), in the middle of the room the comments of the
+     sides leave */
+  if (menu->key_x && menu->key_x[0])
+  {
+    int lo = 10, hi = 630, total, kx;
+    item = menu->helpers[0];
+    if (item && item->data && strlen(item->comment))
+      lo = item->x + item->w + 6 + FONT_getWidth(item->comment, 16) + 16;
+    item = menu->helpers[1];
+    if (item && item->data && strlen(item->comment))
+      hi = item->x - 6 - FONT_getWidth(item->comment, 16) - 16;
+    total = 34 + FONT_getWidth((char *)menu->key_x, 16);
+    kx = 320 - total / 2;
+    if (kx + total > hi) kx = hi - total;
+    if (kx < lo) kx = lo;
+    if (!key_x_tex)
+      key_x_tex = gxTextureOpenPNG(Key_X_wii_png, 0);
+    if (key_x_tex)
+      gxDrawTexture(key_x_tex, kx, 422, 28, 28, 255);
+    FONT_write((char *)menu->key_x, 16, kx + 34, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
+  }
+#endif
 }
 
 #ifdef HW_RVL
@@ -1010,6 +1039,13 @@ int GUI_UpdateMenu(gui_menu *menu)
     /* quit menu */
     ret = -1;
   }
+#ifdef HW_WUP
+  else if ((p & PAD_BUTTON_X) && menu->key_x && menu->key_x[0])
+  {
+    /* the X key of the bottom row */
+    ret = 3;
+  }
+#endif
 
   /* selected item has changed ? */
   if (menu->selected != selected)
@@ -1099,7 +1135,9 @@ int GUI_RunMenu(gui_menu *menu)
     }
   }
 
-  if (update == 2)
+  if (update == 3)
+    return GUI_KEY_X;
+  else if (update == 2)
     return (-2-menu->offset-menu->selected);
   else if (update == 1)
     return (menu->offset + menu->selected);

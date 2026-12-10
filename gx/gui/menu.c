@@ -524,6 +524,7 @@ static gui_item items_prefs[] =
 #ifdef HW_WUP
   {NULL,NULL,"Download Covers",         "Get the missing covers from web",                 56,132,276,48},
   {NULL,NULL,"Show All Files: OFF",     "OFF: only the game files of each system",         56,132,276,48},
+  {NULL,NULL,"Device Per System: OFF",  "ON: each system keeps its own SD or USB",         56,132,276,48},
 #endif
 };
 
@@ -864,7 +865,9 @@ static void next_menu_music(char (*names)[BEZEL_NAME_MAX], int count)
 /* rows of the GUI Settings menu from Screen Width on: the Wii U has no
    Screen Width (it sets the Wii video signal, the Wii U picture is fixed) */
 #ifdef HW_WUP
-enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES };
+enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES, PREF_PERSYS };
+/* Device Per System is shown only with ROM Load Device = SD + USB */
+#define PREFS_MAX_ITEMS ((config.l_device == TYPE_MODE_ALL) ? 17 : 16)
 #else
 enum { PREF_SCREEN_W = 9, PREF_CD_LEDS, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES };
 #endif
@@ -928,7 +931,8 @@ static void prefmenu ()
   sprintf (items[PREF_CALIB].comment, "%s", ((config.calx * config.caly) != 0) ? "Reset default Wii remote pointer calibration":"Calibrate Wii remote pointer");
 #ifdef HW_WUP
   sprintf (items[PREF_ALLFILES].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
-  m->max_items = 16;
+  sprintf (items[PREF_PERSYS].text, "Device Per System: %s", config.l_per_system ? "ON" : "OFF");
+  m->max_items = PREFS_MAX_ITEMS;
 #else
   m->max_items = 15;
 #endif
@@ -974,7 +978,7 @@ static void prefmenu ()
           /* SD, USB, SD + USB */
           int old_device = config.l_device;
           config.l_device = bd_next_setting(config.l_device);
-          browse_device_set(-1);
+          browse_device_reset();
 
           /* USB needs its drive now; SD + USB starts on the SD card and the
              drive is checked when the browser switches to it */
@@ -983,7 +987,7 @@ static void prefmenu ()
             GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
                                                                   "No FAT32 USB drive found");
             config.l_device = old_device;
-            browse_device_set(-1);
+            browse_device_reset();
           }
           else if (config.l_device == TYPE_MODE_ALL)
           {
@@ -991,6 +995,8 @@ static void prefmenu ()
           }
         }
         sprintf (items[3].text, "ROM Load Device: %s", bd_label(config.l_device));
+        /* Device Per System is a row only with SD + USB */
+        m->max_items = PREFS_MAX_ITEMS;
         break;
 #endif
 #ifdef HW_RVL
@@ -1133,6 +1139,12 @@ static void prefmenu ()
       case PREF_ALLFILES:   /*** Show All Files: every file in the ROM browser, or the game files of the system ***/
         config.game_files_only ^= 1;
         sprintf (items[PREF_ALLFILES].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
+        break;
+
+      case PREF_PERSYS:   /*** Device Per System: each system keeps its own place (SD or USB) ***/
+        config.l_per_system ^= 1;
+        browse_device_reset();
+        sprintf (items[PREF_PERSYS].text, "Device Per System: %s", config.l_per_system ? "ON" : "OFF");
         break;
 #endif
 
@@ -4376,6 +4388,11 @@ static int loadgamemenu ()
   int ret, filetype;
   gui_menu *m = &menu_load;
 
+#ifdef HW_WUP
+  /* the recent games (of any system): X, in the middle of the bottom row */
+  m->key_x = "Recent";
+#endif
+
   /* the menu music, silent in the menu of a game, plays here again */
   gx_audio_MusicEnable(1);
 
@@ -4395,6 +4412,25 @@ static int loadgamemenu ()
         gx_audio_MusicEnable(!system_hw); /* back to the menu of the game */
         return 0;
 
+#ifdef HW_WUP
+      /*** X: the recent games, of any system ***/
+      case GUI_KEY_X:
+      {
+        if (OpenDirectory(TYPE_RECENT, -1))
+        {
+          GUI_DeleteMenu(m);
+          if (FileSelector(-1) > 0)
+          {
+            /* directly jump to game */
+            gx_audio_MusicEnable(0);
+            return 1;
+          }
+          GUI_InitMenu(m);
+        }
+        break;
+      }
+#endif
+
       /*** Load from selected device */
       default:
       {
@@ -4405,7 +4441,7 @@ static int loadgamemenu ()
 
         /* Try to open current directory */
 #ifdef HW_WUP
-        ret = OpenDirectory(browse_device_get(), filetype);
+        ret = OpenDirectory(browse_device_get(filetype), filetype);
 #else
         ret = OpenDirectory(config.l_device, filetype);
 #endif
