@@ -70,6 +70,15 @@ void wiiu_input_init(void)
   OSEnableHomeButtonMenu(FALSE);
 }
 
+/* The system turns a Wii Remote / Pro Controller off after a time without
+   input; WPADSetAutoSleepTime sets that time in minutes (0: never) */
+void wiiu_input_autosleep(int minutes)
+{
+  if (minutes < 0) minutes = 0;
+  if (minutes > 255) minutes = 255;
+  WPADSetAutoSleepTime((uint8_t)minutes);
+}
+
 /****************************************************************************
  * HOME Menu of the Wii U: allowed in the main menu of the emulator (once HOME
  * is released, so the press that opened the menu does not open it too),

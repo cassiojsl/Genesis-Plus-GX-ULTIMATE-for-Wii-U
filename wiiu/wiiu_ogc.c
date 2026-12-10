@@ -49,7 +49,11 @@ s32 WPAD_Init(void)
 
 s32 WPAD_SetDataFormat(s32 chan, s32 fmt) { (void)chan; (void)fmt; return WPAD_ERR_NONE; }
 s32 WPAD_SetVRes(s32 chan, u32 xres, u32 yres) { (void)chan; (void)xres; (void)yres; return WPAD_ERR_NONE; }
-void WPAD_SetIdleTimeout(u32 seconds) { (void)seconds; }
+void WPAD_SetIdleTimeout(u32 seconds)
+{
+  /* the Wii U sets it in minutes (5 or 30 from the menu) */
+  wiiu_input_autosleep((int)((seconds + 59) / 60));
+}
 
 static void set_js(struct joystick_t *js, float x, float y)
 {

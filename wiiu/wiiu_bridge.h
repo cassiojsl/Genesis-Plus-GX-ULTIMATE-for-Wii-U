@@ -38,6 +38,7 @@ typedef struct
 } wiiu_drc_state;
 
 void wiiu_input_init(void);
+void wiiu_input_autosleep(int minutes);   /* Wii Remote / Pro Controller inactivity timeout, 0 never */
 void wiiu_wpad_scan(void);
 void wiiu_drc_scan(void);
 const wiiu_wpad_state *wiiu_wpad(int chan);
