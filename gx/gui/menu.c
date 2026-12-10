@@ -511,7 +511,9 @@ static gui_item items_prefs[] =
   {NULL,NULL,"BGM Volume: 100",         "Adjust background music volume",                  56,132,276,48},
   {NULL,NULL,"Menu Music: RANDOM",      "Music of the menu, from " DEFAULT_PATH "/music",  56,132,276,48},
   {NULL,NULL,"BG Overlay: ON",          "Enable/Disable background overlay",               56,132,276,48},
+#ifndef HW_WUP
   {NULL,NULL,"Screen Width: 658",       "Adjust menu screen width in pixels",              56,132,276,48},
+#endif
   {NULL,NULL,"Show CD Leds: OFF",       "Enable/Disable CD leds display",                  56,132,276,48},
   {NULL,NULL,"Show FPS: OFF",           "Enable/Disable FPS counter",                      56,132,276,48},
   {NULL,NULL,"Analog Sensitivity: OFF", "Adjust analog sticks sensitivity (0-128)",        56,132,276,48},
@@ -859,6 +861,14 @@ static void next_menu_music(char (*names)[BEZEL_NAME_MAX], int count)
   }
 }
 
+/* rows of the GUI Settings menu from Screen Width on: the Wii U has no
+   Screen Width (it sets the Wii video signal, the Wii U picture is fixed) */
+#ifdef HW_WUP
+enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES };
+#else
+enum { PREF_SCREEN_W = 9, PREF_CD_LEDS, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES };
+#endif
+
 static void prefmenu ()
 {
   int ret, quit = 0;
@@ -895,28 +905,30 @@ static void prefmenu ()
   sprintf (items[6].text, "BGM Volume: %1.1f", config.bgm_volume);
   menu_music_text(&items[7]);
   sprintf (items[8].text, "BG Overlay: %s", config.bg_overlay ? "ON":"OFF");
-  sprintf (items[9].text, "Screen Width: %d", config.screen_w);
-  sprintf (items[10].text, "Show CD Leds: %s", config.cd_leds ? "ON":"OFF");
-  sprintf (items[11].text, "Show FPS: %s", config.fps ? "ON":"OFF");
+#ifndef HW_WUP
+  sprintf (items[PREF_SCREEN_W].text, "Screen Width: %d", config.screen_w);
+#endif
+  sprintf (items[PREF_CD_LEDS].text, "Show CD Leds: %s", config.cd_leds ? "ON":"OFF");
+  sprintf (items[PREF_FPS].text, "Show FPS: %s", config.fps ? "ON":"OFF");
   if (analog_sensitivity == 128)
   {
-    sprintf (items[12].text, "Analog Sensitivity: MAX");
+    sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: MAX");
   }
   else if (analog_sensitivity == 0)
   {
-    sprintf (items[12].text, "Analog Sensitivity: OFF");
+    sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: OFF");
   }
   else
   {
-    sprintf (items[12].text, "Analog Sensitivity: %d", analog_sensitivity);
+    sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: %d", analog_sensitivity);
   }
 #ifdef HW_RVL
-  sprintf (items[13].text, "Wiimote Timeout: %s", config.autosleep ? "5 MIN":"30 MIN");
-  sprintf (items[14].text, "Wiimote Calibration: %s", ((config.calx * config.caly) != 0) ? "MANUAL":"AUTO");
-  sprintf (items[14].comment, "%s", ((config.calx * config.caly) != 0) ? "Reset default Wii remote pointer calibration":"Calibrate Wii remote pointer");
+  sprintf (items[PREF_TIMEOUT].text, "Wiimote Timeout: %s", config.autosleep ? "5 MIN":"30 MIN");
+  sprintf (items[PREF_CALIB].text, "Wiimote Calibration: %s", ((config.calx * config.caly) != 0) ? "MANUAL":"AUTO");
+  sprintf (items[PREF_CALIB].comment, "%s", ((config.calx * config.caly) != 0) ? "Reset default Wii remote pointer calibration":"Calibrate Wii remote pointer");
 #ifdef HW_WUP
-  sprintf (items[16].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
-  m->max_items = 17;
+  sprintf (items[PREF_ALLFILES].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
+  m->max_items = 16;
 #else
   m->max_items = 15;
 #endif
@@ -1050,52 +1062,54 @@ static void prefmenu ()
         }
         break;
 
-      case 9:   /*** Screen Width ***/
+#ifndef HW_WUP
+      case PREF_SCREEN_W:   /*** Screen Width ***/
         GUI_OptionBox(m,update_screen_w,"Screen Width",(void *)&config.screen_w,2,640,VI_MAX_WIDTH_NTSC,1);
-        sprintf (items[9].text, "Screen Width: %d", config.screen_w);
+        sprintf (items[PREF_SCREEN_W].text, "Screen Width: %d", config.screen_w);
         break;
+#endif
 
-      case 10:   /*** CD LEDS ***/
+      case PREF_CD_LEDS:   /*** CD LEDS ***/
         config.cd_leds ^= 1;
-        sprintf (items[10].text, "Show CD Leds: %s", config.cd_leds ? "ON":"OFF");
+        sprintf (items[PREF_CD_LEDS].text, "Show CD Leds: %s", config.cd_leds ? "ON":"OFF");
         break;
 
-      case 11:   /*** FPS counter ***/
+      case PREF_FPS:   /*** FPS counter ***/
         config.fps ^= 1;
-        sprintf (items[11].text, "Show FPS: %s", config.fps ? "ON":"OFF");
+        sprintf (items[PREF_FPS].text, "Show FPS: %s", config.fps ? "ON":"OFF");
         break;
 
-      case 12:   /*** Analog sticks sensitivity ***/
+      case PREF_ANALOG:   /*** Analog sticks sensitivity ***/
         GUI_OptionBox(m,0,"Analog Sensitivy",(void *)&analog_sensitivity,1,0,128,1);
         if (analog_sensitivity == 128)
         {
-          sprintf (items[12].text, "Analog Sensitivity: MAX");
+          sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: MAX");
         }
         else if (analog_sensitivity == 0)
         {
-          sprintf (items[12].text, "Analog Sensitivity: OFF");
+          sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: OFF");
         }
         else
         {
-          sprintf (items[12].text, "Analog Sensitivity: %d", analog_sensitivity);
+          sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: %d", analog_sensitivity);
         }
         config.analog_sensitivity = 128 - analog_sensitivity;
         break;
 
 #ifdef HW_RVL
-      case 13:   /*** Wii remote auto switch-off ***/
+      case PREF_TIMEOUT:   /*** Wii remote auto switch-off ***/
         config.autosleep ^= 1;
-        sprintf (items[13].text, "Wiimote Timeout: %s", config.autosleep ? "5min":"30min");
+        sprintf (items[PREF_TIMEOUT].text, "Wiimote Timeout: %s", config.autosleep ? "5min":"30min");
         WPAD_SetIdleTimeout(config.autosleep ? 300 : 1800);
         break;
 
-      case 14:   /*** Wii remote pointer calibration ***/
+      case PREF_CALIB:   /*** Wii remote pointer calibration ***/
         if ((config.calx * config.caly) == 0)
         {
           if (GUI_WaitConfirm("Pointer Calibration","Aim center of TV screen"))
           {
-            sprintf (items[14].text, "Wiimote Calibration: MANUAL");
-            sprintf (items[14].comment, "Reset default Wii remote pointer calibration");
+            sprintf (items[PREF_CALIB].text, "Wiimote Calibration: MANUAL");
+            sprintf (items[PREF_CALIB].comment, "Reset default Wii remote pointer calibration");
             config.calx = 320 - m_input.ir.x;
             config.caly = 240 - m_input.ir.y;
             m_input.ir.x = 320;
@@ -1104,21 +1118,21 @@ static void prefmenu ()
         }
         else
         {
-          sprintf (items[14].text, "Wiimote Calibration: AUTO");
-          sprintf (items[14].comment, "Calibrate Wii remote pointer");
+          sprintf (items[PREF_CALIB].text, "Wiimote Calibration: AUTO");
+          sprintf (items[PREF_CALIB].comment, "Calibrate Wii remote pointer");
           config.calx = config.caly = 0;
         }
         break;
 #endif
 
 #ifdef HW_WUP
-      case 15:   /*** Download Covers ***/
+      case PREF_COVERS:   /*** Download Covers ***/
         coverdl_run(m);
         break;
 
-      case 16:   /*** Show All Files: every file in the ROM browser, or the game files of the system ***/
+      case PREF_ALLFILES:   /*** Show All Files: every file in the ROM browser, or the game files of the system ***/
         config.game_files_only ^= 1;
-        sprintf (items[16].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
+        sprintf (items[PREF_ALLFILES].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
         break;
 #endif
 
