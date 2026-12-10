@@ -38,6 +38,8 @@ typedef struct
 } wiiu_drc_state;
 
 void wiiu_input_init(void);
+void wiiu_video_gamma_refresh(void);   /* the picture behind the Gamma menu, with the new setting */
+void wiiu_input_autosleep(int minutes);   /* Wii Remote / Pro Controller inactivity timeout, 0 never */
 void wiiu_wpad_scan(void);
 void wiiu_drc_scan(void);
 const wiiu_wpad_state *wiiu_wpad(int chan);
@@ -64,6 +66,8 @@ int wiiu_net_init(void);
 void wiiu_net_exit(void);
 int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max);
 const char *wiiu_net_error(void); /* why the last wiiu_net_get failed */
+/* a function (1: stop) asked during the transfers; NULL for none */
+void wiiu_net_set_cancel(int (*cancel)(void));
 void wiiu_usb_unmount(void);
 
 /* threads (libogc LWP), on the core of the main thread */

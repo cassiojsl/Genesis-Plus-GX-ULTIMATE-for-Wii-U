@@ -112,7 +112,11 @@ extern gx_texture *gxTextureOpenPNG(const u8 *png_data, FILE *png_file);
 extern gx_texture *gxTextureOpenCover(FILE *png_file, int *src_w, int *src_h);
 #ifdef HW_WUP
 extern int gxCoverExists(const char *dir, const char *rom_name);
+extern int gxCoverSaveJpg(FILE *in, const char *dst); /* the image as a JPEG that fits in a cover, 1 if it was written */
+extern void gxCoverIndexReset(void); /* the covers on the card are read again */
 extern void gxCoverRequest(int id, const char *dir, const char *rom_name);
+extern void gxCoverPrefetch(const char *dir, const char *rom_a, const char *rom_b); /* covers to have ready (the games next to the selected one) */
+extern void gxCoverRequestPath(int id, const char *path); /* any image file, to see it before it is picked */
 extern int gxCoverPoll(int *id, gx_texture **tex, int *w, int *h);
 #endif
 extern void gxTextureWritePNG(gx_texture *p_texture, FILE *png_file);

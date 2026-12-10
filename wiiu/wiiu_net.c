@@ -53,6 +53,21 @@ typedef struct
   int too_big;
 } net_buf;
 
+/* a function that says when to give up: libcurl asks it about every second
+   during a transfer, and the transfer stops when it answers 1 */
+static int (*net_cancel)(void);
+
+void wiiu_net_set_cancel(int (*cancel)(void))
+{
+  net_cancel = cancel;
+}
+
+static int on_progress(void *user, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow)
+{
+  (void)user; (void)dltotal; (void)dlnow; (void)ultotal; (void)ulnow;
+  return (net_cancel && net_cancel()) ? 1 : 0;
+}
+
 static size_t on_data(char *ptr, size_t size, size_t nmemb, void *user)
 {
   net_buf *b = (net_buf *)user;
@@ -118,6 +133,12 @@ int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
   curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_data);
   curl_easy_setopt(c, CURLOPT_WRITEDATA, &b);
   curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+  if (net_cancel)
+  {
+    curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, on_progress);
+    curl_easy_setopt(c, CURLOPT_XFERINFODATA, NULL);
+  }
   curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
   errbuf[0] = 0;
 
@@ -127,7 +148,9 @@ int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
 
   if ((res != CURLE_OK) || (code != 200))
   {
-    if (res != CURLE_OK)
+    if (res == CURLE_ABORTED_BY_CALLBACK)
+      snprintf(net_error, sizeof(net_error), "cancelled");
+    else if (res != CURLE_OK)
       snprintf(net_error, sizeof(net_error), "curl %d: %s", (int)res, errbuf[0] ? errbuf : curl_easy_strerror(res));
     else
       snprintf(net_error, sizeof(net_error), "HTTP %ld", code);

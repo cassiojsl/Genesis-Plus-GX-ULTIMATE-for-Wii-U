@@ -66,29 +66,53 @@ char rom_filename[256];
 #ifdef HW_WUP
 static const char rootdir[TYPE_RECENT][10] = {"sd:/","usb:/","dvd:/"};
 
-/* the place of the ROM browser: -1 until the device button moves it */
-static int browse_device = -1;
+/* the place of the ROM browser, 0 until the device button moves it, else
+   TYPE_SD + 1 or TYPE_USB + 1: one for all the systems, or one for each one
+   (config.l_per_system) */
+static int browse_device[FILETYPE_MAX + 1];
 
-int browse_device_get(void)
+/* where the place of a system is kept: its own, or the shared one */
+static int browse_slot(int type)
 {
-  if (!bd_is_cycling(config.l_device))
-    return bd_start(config.l_device);
-  if (browse_device < 0)
-  {
-    /* SD + USB: the place used last time (config.l_place), the USB drive
-       only if it can be read now */
-    browse_device = TYPE_SD;
-    if ((config.l_place == TYPE_USB) && wiiu_usb_mount())
-      browse_device = TYPE_USB;
-  }
-  return browse_device;
+  if (type >= FILETYPE_MAX) type -= FILETYPE_MAX;  /* Choose Folder of a system */
+  if (config.l_per_system && (type >= 0) && (type < FILETYPE_MAX))
+    return type;
+  return FILETYPE_MAX;
 }
 
-void browse_device_set(int device)
+int browse_device_get(int type)
 {
-  browse_device = device;
-  if ((device == TYPE_SD) || (device == TYPE_USB))
-    config.l_place = device;  /* saved with the settings */
+  int slot;
+  if (!bd_is_cycling(config.l_device))
+    return bd_start(config.l_device);
+  slot = browse_slot(type);
+  if (!browse_device[slot])
+  {
+    /* SD + USB: the place used last time (config.l_place, or the one of the
+       system), the USB drive only if it can be read now */
+    int place = (slot < FILETYPE_MAX) ? config.l_place_sys[slot] : config.l_place;
+    browse_device[slot] = TYPE_SD + 1;
+    if ((place == TYPE_USB) && wiiu_usb_mount())
+      browse_device[slot] = TYPE_USB + 1;
+  }
+  return browse_device[slot] - 1;
+}
+
+void browse_device_set(int type, int device)
+{
+  int slot = browse_slot(type);
+  if ((device != TYPE_SD) && (device != TYPE_USB))
+    return;
+  browse_device[slot] = device + 1;
+  if (slot < FILETYPE_MAX)
+    config.l_place_sys[slot] = device;  /* saved with the settings */
+  else
+    config.l_place = device;
+}
+
+void browse_device_reset(void)
+{
+  memset(browse_device, 0, sizeof(browse_device));
 }
 
 /* the saves folder: on the SD card, or on the FAT32 USB drive with the Saves
@@ -146,6 +170,20 @@ static char *fileDir;
 
 /* current device */
 static int deviceType = -1;
+
+/* Wii U, Set Cover: the list has the folders and the images only */
+static int image_filter = 0;
+
+void SetImageFilter(int on)
+{
+  image_filter = on;
+}
+
+static int is_image(const char *name)
+{
+  const char *dot = strrchr(name, '.');
+  return dot && (!strcasecmp(dot, ".png") || !strcasecmp(dot, ".jpg") || !strcasecmp(dot, ".jpeg"));
+}
 
 /* current file type */
 static int fileType = -1;
@@ -314,6 +352,12 @@ int ParseDirectory(void)
     /* next entry */
     entry = readdir(dir);
     if (entry == NULL)
+    {
+      continue;
+    }
+
+    /* Set Cover: only folders and images */
+    if (image_filter && (entry->d_type != DT_DIR) && !is_image(entry->d_name))
     {
       continue;
     }

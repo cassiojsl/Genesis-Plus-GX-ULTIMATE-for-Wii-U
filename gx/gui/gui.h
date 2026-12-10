@@ -132,7 +132,11 @@ typedef struct
   gui_item *helpers[2];       /* left & right key comments          */
   gui_butn *arrows[2];        /* arrows buttons                     */
   void (*cb)(void);           /* specific draw callback */
+  const char *key_x;          /* Wii U: text of an X key at the bottom, between the side comments (NULL: none) */
 } gui_menu;
+
+/* GUI_RunMenu result when X is pressed in a menu with key_x */
+#define GUI_KEY_X (-100)
 
 typedef struct 
 {
@@ -141,6 +145,7 @@ typedef struct
   gui_menu *parent;       /* parent menu  */
   char title[64];         /* box title    */
   char msg[64];           /* box message  */
+  char hint[64];          /* small line under the message ("B: Cancel"), empty for none */
   gx_texture *window;     /* pointer to box texture */
   gx_texture *top;        /* pointer to box title texture */
   gx_texture *buttonA;    /* pointer to button A texture */
@@ -254,6 +259,7 @@ extern void GUI_OptionBox(gui_menu *parent, optioncallback cb, char *title, void
 extern void GUI_OptionBox2(gui_menu *parent, char *text_1, char *text_2, s16 *option_1, s16 *option_2, s16 step, s16 min, s16 max);
 extern void GUI_MsgBoxOpen(char *title, char *msg, bool throbber);
 extern void GUI_MsgBoxUpdate(char *title, char *msg);
+extern void GUI_MsgBoxHint(char *hint);
 extern void GUI_MsgBoxClose(void);
 extern void GUI_WaitPrompt(char *title, char *msg);
 extern void GUI_OptionWindowStart(int item);

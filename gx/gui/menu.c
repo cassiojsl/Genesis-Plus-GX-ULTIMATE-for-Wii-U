@@ -511,7 +511,9 @@ static gui_item items_prefs[] =
   {NULL,NULL,"BGM Volume: 100",         "Adjust background music volume",                  56,132,276,48},
   {NULL,NULL,"Menu Music: RANDOM",      "Music of the menu, from " DEFAULT_PATH "/music",  56,132,276,48},
   {NULL,NULL,"BG Overlay: ON",          "Enable/Disable background overlay",               56,132,276,48},
+#ifndef HW_WUP
   {NULL,NULL,"Screen Width: 658",       "Adjust menu screen width in pixels",              56,132,276,48},
+#endif
   {NULL,NULL,"Show CD Leds: OFF",       "Enable/Disable CD leds display",                  56,132,276,48},
   {NULL,NULL,"Show FPS: OFF",           "Enable/Disable FPS counter",                      56,132,276,48},
   {NULL,NULL,"Analog Sensitivity: OFF", "Adjust analog sticks sensitivity (0-128)",        56,132,276,48},
@@ -522,6 +524,7 @@ static gui_item items_prefs[] =
 #ifdef HW_WUP
   {NULL,NULL,"Download Covers",         "Get the missing covers from web",                 56,132,276,48},
   {NULL,NULL,"Show All Files: OFF",     "OFF: only the game files of each system",         56,132,276,48},
+  {NULL,NULL,"Device Per System: OFF",  "ON: each system keeps its own SD or USB",         56,132,276,48},
 #endif
 };
 
@@ -859,12 +862,45 @@ static void next_menu_music(char (*names)[BEZEL_NAME_MAX], int count)
   }
 }
 
+/* rows of the GUI Settings menu from Screen Width on: the Wii U has no
+   Screen Width (it sets the Wii video signal, the Wii U picture is fixed) */
+#ifdef HW_WUP
+enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES, PREF_PERSYS };
+
+/* The rows of the menu on the Wii U have their own order: Download Covers
+   first, Device Per System under ROM Load Device (only with SD + USB). The
+   code of prefmenu keeps the rows by their own number (items_prefs); the menu
+   shows a copy of them in this order (prefs_view), and prefs_order says which
+   row each place is. */
+static gui_item prefs_view[sizeof(items_prefs) / sizeof(items_prefs[0])];
+static int prefs_order[sizeof(items_prefs) / sizeof(items_prefs[0])];
+
+static void prefs_layout(gui_menu *m)
+{
+  int n = 0, i;
+  prefs_order[n++] = PREF_COVERS;
+  for (i = 0; i <= 3; i++)
+    prefs_order[n++] = i;
+  if (config.l_device == TYPE_MODE_ALL)
+    prefs_order[n++] = PREF_PERSYS;
+  for (i = 4; i <= PREF_CALIB; i++)
+    prefs_order[n++] = i;
+  prefs_order[n++] = PREF_ALLFILES;
+  for (i = 0; i < n; i++)
+    prefs_view[i] = items_prefs[prefs_order[i]];
+  m->items = prefs_view;
+  m->max_items = n;
+}
+#else
+enum { PREF_SCREEN_W = 9, PREF_CD_LEDS, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES };
+#endif
+
 static void prefmenu ()
 {
   int ret, quit = 0;
   s16 analog_sensitivity = 128 - config.analog_sensitivity;
   gui_menu *m = &menu_prefs;
-  gui_item *items = m->items;
+  gui_item *items = items_prefs;
   
   sprintf (items[0].text, "Auto ROM Load: %s", config.autoload ? "ON":"OFF");
   sprintf (items[1].text, "Auto Cheats: %s", config.autocheat ? "ON":"OFF");
@@ -895,28 +931,31 @@ static void prefmenu ()
   sprintf (items[6].text, "BGM Volume: %1.1f", config.bgm_volume);
   menu_music_text(&items[7]);
   sprintf (items[8].text, "BG Overlay: %s", config.bg_overlay ? "ON":"OFF");
-  sprintf (items[9].text, "Screen Width: %d", config.screen_w);
-  sprintf (items[10].text, "Show CD Leds: %s", config.cd_leds ? "ON":"OFF");
-  sprintf (items[11].text, "Show FPS: %s", config.fps ? "ON":"OFF");
+#ifndef HW_WUP
+  sprintf (items[PREF_SCREEN_W].text, "Screen Width: %d", config.screen_w);
+#endif
+  sprintf (items[PREF_CD_LEDS].text, "Show CD Leds: %s", config.cd_leds ? "ON":"OFF");
+  sprintf (items[PREF_FPS].text, "Show FPS: %s", config.fps ? "ON":"OFF");
   if (analog_sensitivity == 128)
   {
-    sprintf (items[12].text, "Analog Sensitivity: MAX");
+    sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: MAX");
   }
   else if (analog_sensitivity == 0)
   {
-    sprintf (items[12].text, "Analog Sensitivity: OFF");
+    sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: OFF");
   }
   else
   {
-    sprintf (items[12].text, "Analog Sensitivity: %d", analog_sensitivity);
+    sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: %d", analog_sensitivity);
   }
 #ifdef HW_RVL
-  sprintf (items[13].text, "Wiimote Timeout: %s", config.autosleep ? "5 MIN":"30 MIN");
-  sprintf (items[14].text, "Wiimote Calibration: %s", ((config.calx * config.caly) != 0) ? "MANUAL":"AUTO");
-  sprintf (items[14].comment, "%s", ((config.calx * config.caly) != 0) ? "Reset default Wii remote pointer calibration":"Calibrate Wii remote pointer");
+  sprintf (items[PREF_TIMEOUT].text, "Wiimote Timeout: %s", config.autosleep ? "5 MIN":"30 MIN");
+  sprintf (items[PREF_CALIB].text, "Wiimote Calibration: %s", ((config.calx * config.caly) != 0) ? "MANUAL":"AUTO");
+  sprintf (items[PREF_CALIB].comment, "%s", ((config.calx * config.caly) != 0) ? "Reset default Wii remote pointer calibration":"Calibrate Wii remote pointer");
 #ifdef HW_WUP
-  sprintf (items[16].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
-  m->max_items = 17;
+  sprintf (items[PREF_ALLFILES].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
+  sprintf (items[PREF_PERSYS].text, "Device Per System: %s", config.l_per_system ? "ON" : "OFF");
+  prefs_layout(m);
 #else
   m->max_items = 15;
 #endif
@@ -934,7 +973,16 @@ static void prefmenu ()
 
   while (quit == 0)
   {
+#ifdef HW_WUP
+    /* the rows in their order, with the texts of now */
+    prefs_layout(m);
+#endif
     ret = GUI_RunMenu(m);
+#ifdef HW_WUP
+    /* the place of the row that was clicked -> its own number */
+    if ((ret >= 0) && (ret < m->max_items))
+      ret = prefs_order[ret];
+#endif
 
     switch (ret)
     {
@@ -962,7 +1010,7 @@ static void prefmenu ()
           /* SD, USB, SD + USB */
           int old_device = config.l_device;
           config.l_device = bd_next_setting(config.l_device);
-          browse_device_set(-1);
+          browse_device_reset();
 
           /* USB needs its drive now; SD + USB starts on the SD card and the
              drive is checked when the browser switches to it */
@@ -971,7 +1019,7 @@ static void prefmenu ()
             GUI_WaitPrompt("USB", (wiiu_usb_last_error() == 2) ? "USB drive is not FAT32 (Wii U format not supported)" :
                                                                   "No FAT32 USB drive found");
             config.l_device = old_device;
-            browse_device_set(-1);
+            browse_device_reset();
           }
           else if (config.l_device == TYPE_MODE_ALL)
           {
@@ -979,6 +1027,7 @@ static void prefmenu ()
           }
         }
         sprintf (items[3].text, "ROM Load Device: %s", bd_label(config.l_device));
+        /* Device Per System is a row only with SD + USB (prefs_layout) */
         break;
 #endif
 #ifdef HW_RVL
@@ -1050,52 +1099,54 @@ static void prefmenu ()
         }
         break;
 
-      case 9:   /*** Screen Width ***/
+#ifndef HW_WUP
+      case PREF_SCREEN_W:   /*** Screen Width ***/
         GUI_OptionBox(m,update_screen_w,"Screen Width",(void *)&config.screen_w,2,640,VI_MAX_WIDTH_NTSC,1);
-        sprintf (items[9].text, "Screen Width: %d", config.screen_w);
+        sprintf (items[PREF_SCREEN_W].text, "Screen Width: %d", config.screen_w);
         break;
+#endif
 
-      case 10:   /*** CD LEDS ***/
+      case PREF_CD_LEDS:   /*** CD LEDS ***/
         config.cd_leds ^= 1;
-        sprintf (items[10].text, "Show CD Leds: %s", config.cd_leds ? "ON":"OFF");
+        sprintf (items[PREF_CD_LEDS].text, "Show CD Leds: %s", config.cd_leds ? "ON":"OFF");
         break;
 
-      case 11:   /*** FPS counter ***/
+      case PREF_FPS:   /*** FPS counter ***/
         config.fps ^= 1;
-        sprintf (items[11].text, "Show FPS: %s", config.fps ? "ON":"OFF");
+        sprintf (items[PREF_FPS].text, "Show FPS: %s", config.fps ? "ON":"OFF");
         break;
 
-      case 12:   /*** Analog sticks sensitivity ***/
+      case PREF_ANALOG:   /*** Analog sticks sensitivity ***/
         GUI_OptionBox(m,0,"Analog Sensitivy",(void *)&analog_sensitivity,1,0,128,1);
         if (analog_sensitivity == 128)
         {
-          sprintf (items[12].text, "Analog Sensitivity: MAX");
+          sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: MAX");
         }
         else if (analog_sensitivity == 0)
         {
-          sprintf (items[12].text, "Analog Sensitivity: OFF");
+          sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: OFF");
         }
         else
         {
-          sprintf (items[12].text, "Analog Sensitivity: %d", analog_sensitivity);
+          sprintf (items[PREF_ANALOG].text, "Analog Sensitivity: %d", analog_sensitivity);
         }
         config.analog_sensitivity = 128 - analog_sensitivity;
         break;
 
 #ifdef HW_RVL
-      case 13:   /*** Wii remote auto switch-off ***/
+      case PREF_TIMEOUT:   /*** Wii remote auto switch-off ***/
         config.autosleep ^= 1;
-        sprintf (items[13].text, "Wiimote Timeout: %s", config.autosleep ? "5min":"30min");
+        sprintf (items[PREF_TIMEOUT].text, "Wiimote Timeout: %s", config.autosleep ? "5min":"30min");
         WPAD_SetIdleTimeout(config.autosleep ? 300 : 1800);
         break;
 
-      case 14:   /*** Wii remote pointer calibration ***/
+      case PREF_CALIB:   /*** Wii remote pointer calibration ***/
         if ((config.calx * config.caly) == 0)
         {
           if (GUI_WaitConfirm("Pointer Calibration","Aim center of TV screen"))
           {
-            sprintf (items[14].text, "Wiimote Calibration: MANUAL");
-            sprintf (items[14].comment, "Reset default Wii remote pointer calibration");
+            sprintf (items[PREF_CALIB].text, "Wiimote Calibration: MANUAL");
+            sprintf (items[PREF_CALIB].comment, "Reset default Wii remote pointer calibration");
             config.calx = 320 - m_input.ir.x;
             config.caly = 240 - m_input.ir.y;
             m_input.ir.x = 320;
@@ -1104,21 +1155,27 @@ static void prefmenu ()
         }
         else
         {
-          sprintf (items[14].text, "Wiimote Calibration: AUTO");
-          sprintf (items[14].comment, "Calibrate Wii remote pointer");
+          sprintf (items[PREF_CALIB].text, "Wiimote Calibration: AUTO");
+          sprintf (items[PREF_CALIB].comment, "Calibrate Wii remote pointer");
           config.calx = config.caly = 0;
         }
         break;
 #endif
 
 #ifdef HW_WUP
-      case 15:   /*** Download Covers ***/
-        coverdl_run();
+      case PREF_COVERS:   /*** Download Covers ***/
+        coverdl_run(m);
         break;
 
-      case 16:   /*** Show All Files: every file in the ROM browser, or the game files of the system ***/
+      case PREF_ALLFILES:   /*** Show All Files: every file in the ROM browser, or the game files of the system ***/
         config.game_files_only ^= 1;
-        sprintf (items[16].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
+        sprintf (items[PREF_ALLFILES].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
+        break;
+
+      case PREF_PERSYS:   /*** Device Per System: each system keeps its own place (SD or USB) ***/
+        config.l_per_system ^= 1;
+        browse_device_reset();
+        sprintf (items[PREF_PERSYS].text, "Device Per System: %s", config.l_per_system ? "ON" : "OFF");
         break;
 #endif
 
@@ -2265,6 +2322,10 @@ static void systemmenu ()
 #endif
 static void update_gamma(void)
 {
+#ifdef HW_WUP
+  /* no VI hardware: the picture shown behind the menu is made again */
+  wiiu_video_gamma_refresh();
+#endif
   VIDEO_SetGamma((int)(config.gamma * 10.0));
   VIDEO_Flush();
 }
@@ -2276,6 +2337,16 @@ static void update_gamma(void)
 #define AUTOCROP_SCALE_ITEM (VI_OFFSET - 3)
 #define BEZEL_ITEM (VI_OFFSET - 2)
 #define SCANLINES_ITEM (VI_OFFSET - 1)
+
+#ifdef HW_WUP
+/* the Scanlines window (as the Gamma Correction one): the game picture is
+   behind it with the scanlines of the value shown */
+static s16 scanlines_percent;
+static void update_scanlines(void)
+{
+  config.scanlines = scanlines_percent / 25;
+}
+#endif
 
 static void scanlines_text(gui_item *item)
 {
@@ -2390,6 +2461,11 @@ static void videomenu ()
   gui_item *items = m->items;
   int ntsc_offset = 0;
 
+#ifdef HW_WUP
+  /* the Wii U has no INTERLACED mode: it acts as PROGRESSIVE (old settings files) */
+  if (config.render == 1) config.render = 2;
+  strcpy(items[0].comment, "PROGRESSIVE: full height in interlaced games");
+#endif
   if (config.render == 1)
     sprintf (items[0].text,"Display: INTERLACED");
   else if (config.render == 2)
@@ -2522,7 +2598,12 @@ static void videomenu ()
     {
       case 0:  /*** rendering ***/
       {
+#ifdef HW_WUP
+        /* ORIGINAL <-> PROGRESSIVE (INTERLACED does the same as PROGRESSIVE here) */
+        config.render = config.render ? 0 : 2;
+#else
         config.render = (config.render + 1) % 3;
+#endif
         if (config.render == 2)
         {
           /* progressive mode is only possible through component cable */
@@ -2648,7 +2729,32 @@ static void videomenu ()
 #ifdef HW_WUP
       case SCANLINES_ITEM: /*** scanlines: OFF, 25%, 50%, 75% ***/
       {
-        config.scanlines = (config.scanlines + 1) % 4;
+        if (system_hw)
+        {
+          /* a window over the game picture: the change is seen as it is made */
+          scanlines_percent = config.scanlines * 25;
+          state[0] = m->arrows[0]->state;
+          state[1] = m->arrows[1]->state;
+          m->max_buttons = 0;
+          m->max_images = 0;
+          m->arrows[0]->state = 0;
+          m->arrows[1]->state = 0;
+          m->screenshot = 255;
+          strcpy(m->title,"");
+          GUI_OptionBox(m,update_scanlines,"Scanlines",(void *)&scanlines_percent,25,0,75,1);
+          update_scanlines();
+          m->max_buttons = 4;
+          m->max_images = 6;
+          m->arrows[0]->state = state[0];
+          m->arrows[1]->state = state[1];
+          m->screenshot = 0;
+          strcpy(m->title,"Video Settings");
+        }
+        else
+        {
+          /* no game: the picture is not there to see */
+          config.scanlines = (config.scanlines + 1) % 4;
+        }
         scanlines_text(&items[SCANLINES_ITEM]);
         break;
       }
@@ -4348,6 +4454,11 @@ static int loadgamemenu ()
   int ret, filetype;
   gui_menu *m = &menu_load;
 
+#ifdef HW_WUP
+  /* the recent games (of any system): X, in the middle of the bottom row */
+  m->key_x = "Recent games";
+#endif
+
   /* the menu music, silent in the menu of a game, plays here again */
   gx_audio_MusicEnable(1);
 
@@ -4367,6 +4478,25 @@ static int loadgamemenu ()
         gx_audio_MusicEnable(!system_hw); /* back to the menu of the game */
         return 0;
 
+#ifdef HW_WUP
+      /*** X: the recent games, of any system ***/
+      case GUI_KEY_X:
+      {
+        if (OpenDirectory(TYPE_RECENT, -1))
+        {
+          GUI_DeleteMenu(m);
+          if (FileSelector(-1) > 0)
+          {
+            /* directly jump to game */
+            gx_audio_MusicEnable(0);
+            return 1;
+          }
+          GUI_InitMenu(m);
+        }
+        break;
+      }
+#endif
+
       /*** Load from selected device */
       default:
       {
@@ -4377,7 +4507,7 @@ static int loadgamemenu ()
 
         /* Try to open current directory */
 #ifdef HW_WUP
-        ret = OpenDirectory(browse_device_get(), filetype);
+        ret = OpenDirectory(browse_device_get(filetype), filetype);
 #else
         ret = OpenDirectory(config.l_device, filetype);
 #endif

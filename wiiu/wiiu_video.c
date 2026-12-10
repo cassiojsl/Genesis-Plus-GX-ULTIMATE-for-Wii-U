@@ -99,7 +99,9 @@
 #include "autocrop.h"
 #include "bezel.h"
 #include "cover.h"
+#include "coverindex.h"
 #include <sys/stat.h>
+#include <dirent.h>
 #include <coreinit/thread.h>
 #include <coreinit/core.h>
 #include <coreinit/semaphore.h>
@@ -346,7 +348,7 @@ static SDL_Surface *cover_decode_file(FILE *png_file)
   fseek(png_file, 0, SEEK_END);
   size = ftell(png_file);
   fseek(png_file, 0, SEEK_SET);
-  if ((size < 33) || (size > (16 * 1024 * 1024))) return NULL;
+  if ((size < 33) || (size > (4 * 1024 * 1024))) return NULL;
 
   buf = (u8 *)malloc(size);
   if (!buf) return NULL;
@@ -392,6 +394,37 @@ static SDL_Surface *cover_decode_file(FILE *png_file)
   rgba = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGBA32, 0);
   SDL_FreeSurface(s);
   return rgba;
+}
+
+/* a cover image (PNG or JPEG) as a JPEG (quality 90) in dst, scaled down to fit
+   in a cover when it is bigger. Transparency is put over black. 1 if the file
+   was written. */
+int gxCoverSaveJpg(FILE *in, const char *dst)
+{
+  SDL_Surface *s = cover_decode_file(in), *rgb;
+  int x, y, ok = 0;
+
+  if (!s) return 0;
+  rgb = SDL_CreateRGBSurfaceWithFormat(0, s->w, s->h, 24, SDL_PIXELFORMAT_RGB24);
+  if (rgb)
+  {
+    for (y = 0; y < s->h; y++)
+    {
+      const u8 *p = (const u8 *)s->pixels + y * s->pitch;
+      u8 *q = (u8 *)rgb->pixels + y * rgb->pitch;
+      for (x = 0; x < s->w; x++, p += 4, q += 3)
+      {
+        q[0] = (u8)((p[0] * p[3]) / 255);
+        q[1] = (u8)((p[1] * p[3]) / 255);
+        q[2] = (u8)((p[2] * p[3]) / 255);
+      }
+    }
+    ok = (IMG_SaveJPG(rgb, dst, 90) == 0);
+    SDL_FreeSurface(rgb);
+  }
+  SDL_FreeSurface(s);
+  if (!ok) remove(dst);
+  return ok;
 }
 
 /* game cover (file) as a texture; src_w and src_h are its size */
@@ -475,16 +508,69 @@ static void cover_cache_write(const char *dir, const char *path, SDL_Surface *s,
 /* covers/<system>/<game>.png, .jpg or .jpeg */
 static const char *const cover_ext[3] = {"png", "jpg", "jpeg"};
 
-int gxCoverExists(const char *dir, const char *rom_name)
+/* The covers that exist, read once for each covers folder: the browser asks
+   for every game it passes, and asking the card or the drive each time was
+   slow. On a FAT drive a name that is not there makes it read the whole
+   folder, and it waits for the thread that is reading a cover. The index is
+   read again when the browser opens (gxCoverIndexReset) and after the
+   covers are downloaded. */
+#define COVER_DIRS 8
+
+static struct
+{
+  char dir[8];       /* "md", "cd", ... */
+  int built;
+  cover_index ix;
+} cover_dirs[COVER_DIRS];
+
+static cover_index *cover_index_of(const char *dir)
 {
   char path[MAXPATHLEN];
-  struct stat st;
-  int i;
+  DIR *d;
+  struct dirent *e;
+  int i, slot = -1;
 
-  for (i = 0; i < 3; i++)
-    if (cover_path_ext(path, sizeof(path), DEFAULT_PATH, dir, rom_name, cover_ext[i]) && !stat(path, &st))
-      return 1;
-  return 0;
+  for (i = 0; i < COVER_DIRS; i++)
+  {
+    if (cover_dirs[i].built && !strcmp(cover_dirs[i].dir, dir)) return &cover_dirs[i].ix;
+    if (!cover_dirs[i].built && (slot < 0)) slot = i;
+  }
+  if ((slot < 0) || (strlen(dir) >= sizeof(cover_dirs[slot].dir))) return NULL;
+
+  strcpy(cover_dirs[slot].dir, dir);
+  cover_index_init(&cover_dirs[slot].ix);
+  cover_dirs[slot].built = 1;  /* also when the folder is not there: not asked again */
+  snprintf(path, sizeof(path), "%s/covers/%s", DEFAULT_PATH, dir);
+  d = opendir(path);
+  if (d)
+  {
+    while ((e = readdir(d)))
+      if (e->d_name[0] != '.')
+        cover_index_add(&cover_dirs[slot].ix, e->d_name);
+    closedir(d);
+  }
+  wiiu_log("covers %s: %d in the folder", dir, cover_dirs[slot].ix.count);
+  return &cover_dirs[slot].ix;
+}
+
+int gxCoverExists(const char *dir, const char *rom_name)
+{
+  cover_index *ix = cover_index_of(dir);
+  return ix ? cover_index_has(ix, rom_name) : 0;
+}
+
+/* set when the covers on the card change: the cover thread drops the covers it has in memory */
+static volatile int cover_ram_flush;
+
+void gxCoverIndexReset(void)
+{
+  int i;
+  cover_ram_flush = 1;  /* the covers in memory may be old */
+  for (i = 0; i < COVER_DIRS; i++)
+  {
+    if (cover_dirs[i].built) cover_index_free(&cover_dirs[i].ix);
+    cover_dirs[i].built = 0;
+  }
 }
 
 /* the surface of a cover: from the cache, or decoded (and cached) */
@@ -524,13 +610,156 @@ static int cover_state;                  /* 0 not made, 1 thread running, -1 no 
 
 static int cover_req_id, cover_req_pending;
 static char cover_req_dir[8], cover_req_rom[MAXPATHLEN];
+static char cover_req_path[MAXPATHLEN];  /* an image file: set, the dir and the rom are not used */
 static int cover_res_id, cover_res_ready;
 static SDL_Surface *cover_res_surf;
+
+/* any image file (Set Cover, to see it before it is picked): not cached */
+static SDL_Surface *cover_load_path(const char *path)
+{
+  FILE *f = fopen(path, "rb");
+  SDL_Surface *s;
+
+  if (!f) return NULL;
+  s = cover_decode_file(f);
+  fclose(f);
+  return s;
+}
+
+/* The last covers in memory (only the cover thread touches them): going back
+   to a game seen a moment ago needs no card read and no decoding. Each entry
+   is an RGBA surface of its own; the menu gets a copy. */
+#define COVER_RAM 16
+typedef struct
+{
+  char dir[8];
+  char rom[MAXPATHLEN];
+  SDL_Surface *s;
+  u32 used;
+} cover_ram_t;
+
+static cover_ram_t cover_ram[COVER_RAM];
+static u32 cover_ram_tick;
+
+static void cover_ram_clear(void)
+{
+  int i;
+  for (i = 0; i < COVER_RAM; i++)
+  {
+    if (cover_ram[i].s) SDL_FreeSurface(cover_ram[i].s);
+    cover_ram[i].s = NULL;
+  }
+}
+
+static cover_ram_t *cover_ram_find(const char *dir, const char *rom)
+{
+  int i;
+  for (i = 0; i < COVER_RAM; i++)
+    if (cover_ram[i].s && !strcmp(cover_ram[i].dir, dir) && !strcmp(cover_ram[i].rom, rom))
+      return &cover_ram[i];
+  return NULL;
+}
+
+static void cover_ram_put(const char *dir, const char *rom, SDL_Surface *s)
+{
+  cover_ram_t *e = NULL;
+  SDL_Surface *copy;
+  int i;
+
+  if (!s || (strlen(dir) >= sizeof(e->dir)) || (strlen(rom) >= sizeof(e->rom))) return;
+  copy = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_RGBA32, 0);
+  if (!copy) return;
+  /* the entry of the same game, a free one, or the oldest */
+  e = cover_ram_find(dir, rom);
+  for (i = 0; !e && (i < COVER_RAM); i++)
+    if (!cover_ram[i].s) e = &cover_ram[i];
+  if (!e)
+  {
+    e = &cover_ram[0];
+    for (i = 1; i < COVER_RAM; i++)
+      if (cover_ram[i].used < e->used) e = &cover_ram[i];
+  }
+  if (e->s) SDL_FreeSurface(e->s);
+  strcpy(e->dir, dir);
+  strcpy(e->rom, rom);
+  e->s = copy;
+  e->used = ++cover_ram_tick;
+}
+
+/* the cover of a game: from memory (a copy), or from the card (and kept) */
+static SDL_Surface *cover_load_ram(const char *dir, const char *rom)
+{
+  cover_ram_t *e;
+  SDL_Surface *s;
+
+  if (cover_ram_flush)
+  {
+    cover_ram_flush = 0;
+    cover_ram_clear();
+  }
+  e = cover_ram_find(dir, rom);
+  if (e)
+  {
+    e->used = ++cover_ram_tick;
+    return SDL_ConvertSurfaceFormat(e->s, SDL_PIXELFORMAT_RGBA32, 0);
+  }
+  s = cover_load(dir, rom);
+  cover_ram_put(dir, rom, s);
+  return s;
+}
+
+/* the games next to the one selected, loaded while the thread has nothing else
+   to do: stepping to them shows the cover at once */
+#define COVER_PRE 2
+static char cover_pre_dir[8];
+static char cover_pre_rom[COVER_PRE][MAXPATHLEN];
+static int cover_pre_n;
+
+static void cover_prefetch_work(void)
+{
+  char dir[8], rom[COVER_PRE][MAXPATHLEN];
+  int i, n;
+
+  OSLockMutex(&cover_mtx);
+  n = cover_pre_n;
+  cover_pre_n = 0;
+  memcpy(dir, cover_pre_dir, sizeof(dir));
+  memcpy(rom, cover_pre_rom, sizeof(rom));
+  OSUnlockMutex(&cover_mtx);
+
+  for (i = 0; i < n; i++)
+  {
+    SDL_Surface *s;
+    /* a new request is waiting: it goes first */
+    if (cover_req_pending) break;
+    if (cover_ram_flush)
+    {
+      cover_ram_flush = 0;
+      cover_ram_clear();
+    }
+    if (cover_ram_find(dir, rom[i])) continue;
+    s = cover_load(dir, rom[i]);
+    cover_ram_put(dir, rom[i], s);
+    if (s) SDL_FreeSurface(s);
+  }
+}
+
+void gxCoverPrefetch(const char *dir, const char *rom_a, const char *rom_b)
+{
+  if (cover_state != 1) return;
+  OSLockMutex(&cover_mtx);
+  snprintf(cover_pre_dir, sizeof(cover_pre_dir), "%s", dir);
+  cover_pre_n = 0;
+  if (rom_a && rom_a[0]) snprintf(cover_pre_rom[cover_pre_n++], MAXPATHLEN, "%s", rom_a);
+  if (rom_b && rom_b[0]) snprintf(cover_pre_rom[cover_pre_n++], MAXPATHLEN, "%s", rom_b);
+  OSUnlockMutex(&cover_mtx);
+  OSSignalSemaphore(&cover_go);
+}
 
 static void cover_work(void)
 {
   int id;
-  char dir[8], rom[MAXPATHLEN];
+  char dir[8], rom[MAXPATHLEN], path[MAXPATHLEN];
   SDL_Surface *s;
 
   OSLockMutex(&cover_mtx);
@@ -543,9 +772,10 @@ static void cover_work(void)
   id = cover_req_id;
   memcpy(dir, cover_req_dir, sizeof(dir));
   memcpy(rom, cover_req_rom, sizeof(rom));
+  memcpy(path, cover_req_path, sizeof(path));
   OSUnlockMutex(&cover_mtx);
 
-  s = cover_load(dir, rom);
+  s = path[0] ? cover_load_path(path) : cover_load_ram(dir, rom);
 
   OSLockMutex(&cover_mtx);
   if (cover_res_surf) SDL_FreeSurface(cover_res_surf);
@@ -565,6 +795,7 @@ static int cover_thread_main(int argc, void *argv)
     OSWaitSemaphore(&cover_go);
     if (cover_quit) break;
     cover_work();
+    cover_prefetch_work();
   }
   return 0;
 }
@@ -579,6 +810,7 @@ static void cover_thread_stop(void)
   OSJoinThread(&cover_thread_obj, &ret);
   MEMFreeToDefaultHeap(cover_stack);
   cover_stack = NULL;
+  cover_ram_clear();
   if (cover_res_surf)
   {
     SDL_FreeSurface(cover_res_surf);
@@ -587,7 +819,7 @@ static void cover_thread_stop(void)
   cover_state = -1;  /* no new thread: covers are then loaded in the menu */
 }
 
-void gxCoverRequest(int id, const char *dir, const char *rom_name)
+static void cover_request(int id, const char *dir, const char *rom_name, const char *path)
 {
   if (cover_state == 0)
   {
@@ -612,12 +844,23 @@ void gxCoverRequest(int id, const char *dir, const char *rom_name)
   cover_req_pending = 1;
   snprintf(cover_req_dir, sizeof(cover_req_dir), "%s", dir);
   snprintf(cover_req_rom, sizeof(cover_req_rom), "%s", rom_name);
+  snprintf(cover_req_path, sizeof(cover_req_path), "%s", path);
   OSUnlockMutex(&cover_mtx);
 
   if (cover_state == 1)
     OSSignalSemaphore(&cover_go);
   else
     cover_work();
+}
+
+void gxCoverRequest(int id, const char *dir, const char *rom_name)
+{
+  cover_request(id, dir, rom_name, "");
+}
+
+void gxCoverRequestPath(int id, const char *path)
+{
+  cover_request(id, "", "", path);
 }
 
 /* 0: nothing new, 1: *tex is the cover of request *id, 2: request *id has no
@@ -977,6 +1220,12 @@ static void aspect_ratio(int *xscale, int *yscale)
 
     /* the Wii U picture is always 16:9: ORIGINAL keeps the game at 4:3 */
     *xscale = (*xscale * 3) / 4;
+
+    /* 32X: the picture has no border lines (224 or 240 lines), so it would
+       leave black bands above and below; as on a TV and in RetroArch it fills
+       the 4:3 (480 units), like the Mega Drive with its border */
+    if (pico32x_active && (config.aspect == 1))
+      *yscale = 120;
 
     /* PIXEL PERFECT (the ORIGINAL 16:9 setting of the Wii): every pixel of
        the game the same whole number of pixels of the 1280x720 screen. In
@@ -1916,6 +2165,20 @@ void wiiu_video_capture(void)
       audio_set_rate(snd.sample_rate, get_framerate());
     bitmap.viewport.changed &= ~4;
   }
+}
+
+/* Gamma Correction menu: the picture behind it is the texture of the last
+   frame, made again with the new setting (a new frame does it in the game) */
+void wiiu_video_gamma_refresh(void)
+{
+  if (!captured || (vwidth <= 0) || (vheight <= 0))
+    return;
+  LOCK();
+  untile();
+  screen_texture();
+  if (screen_tex)
+    screen_upload();
+  UNLOCK();
 }
 
 void wiiu_video_present(void)
