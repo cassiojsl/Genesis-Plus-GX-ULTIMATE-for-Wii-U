@@ -2404,6 +2404,10 @@ static void videomenu ()
   gui_item *items = m->items;
   int ntsc_offset = 0;
 
+#ifdef HW_WUP
+  /* the Wii U has no INTERLACED mode: it acts as PROGRESSIVE (old settings files) */
+  if (config.render == 1) config.render = 2;
+#endif
   if (config.render == 1)
     sprintf (items[0].text,"Display: INTERLACED");
   else if (config.render == 2)
@@ -2536,7 +2540,12 @@ static void videomenu ()
     {
       case 0:  /*** rendering ***/
       {
+#ifdef HW_WUP
+        /* ORIGINAL <-> PROGRESSIVE (INTERLACED does the same as PROGRESSIVE here) */
+        config.render = config.render ? 0 : 2;
+#else
         config.render = (config.render + 1) % 3;
+#endif
         if (config.render == 2)
         {
           /* progressive mode is only possible through component cable */
