@@ -181,7 +181,7 @@ static int config_load(void)
     }
     if ((size <= (long)offsetof(t_config, l_per_system)) || (config.l_per_system > 1))
     {
-      config.l_per_system = 0;
+      config.l_per_system = 1;
     }
     {
       int sys;
@@ -293,7 +293,7 @@ void config_default(void)
   config.l_place = 0;
   config.scanlines = 0;
   config.game_files_only = 1;  /* Show All Files: OFF */
-  config.l_per_system = 0;
+  config.l_per_system = 1;  /* only used with ROM Load Device = SD + USB */
   memset(config.l_place_sys, 0, sizeof(config.l_place_sys));
 
   /* video options */

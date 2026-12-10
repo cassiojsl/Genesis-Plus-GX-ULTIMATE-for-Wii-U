@@ -866,8 +866,31 @@ static void next_menu_music(char (*names)[BEZEL_NAME_MAX], int count)
    Screen Width (it sets the Wii video signal, the Wii U picture is fixed) */
 #ifdef HW_WUP
 enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES, PREF_PERSYS };
-/* Device Per System is shown only with ROM Load Device = SD + USB */
-#define PREFS_MAX_ITEMS ((config.l_device == TYPE_MODE_ALL) ? 17 : 16)
+
+/* The rows of the menu on the Wii U have their own order: Download Covers
+   first, Device Per System under ROM Load Device (only with SD + USB). The
+   code of prefmenu keeps the rows by their own number (items_prefs); the menu
+   shows a copy of them in this order (prefs_view), and prefs_order says which
+   row each place is. */
+static gui_item prefs_view[sizeof(items_prefs) / sizeof(items_prefs[0])];
+static int prefs_order[sizeof(items_prefs) / sizeof(items_prefs[0])];
+
+static void prefs_layout(gui_menu *m)
+{
+  int n = 0, i;
+  prefs_order[n++] = PREF_COVERS;
+  for (i = 0; i <= 3; i++)
+    prefs_order[n++] = i;
+  if (config.l_device == TYPE_MODE_ALL)
+    prefs_order[n++] = PREF_PERSYS;
+  for (i = 4; i <= PREF_CALIB; i++)
+    prefs_order[n++] = i;
+  prefs_order[n++] = PREF_ALLFILES;
+  for (i = 0; i < n; i++)
+    prefs_view[i] = items_prefs[prefs_order[i]];
+  m->items = prefs_view;
+  m->max_items = n;
+}
 #else
 enum { PREF_SCREEN_W = 9, PREF_CD_LEDS, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES };
 #endif
@@ -877,7 +900,7 @@ static void prefmenu ()
   int ret, quit = 0;
   s16 analog_sensitivity = 128 - config.analog_sensitivity;
   gui_menu *m = &menu_prefs;
-  gui_item *items = m->items;
+  gui_item *items = items_prefs;
   
   sprintf (items[0].text, "Auto ROM Load: %s", config.autoload ? "ON":"OFF");
   sprintf (items[1].text, "Auto Cheats: %s", config.autocheat ? "ON":"OFF");
@@ -932,7 +955,7 @@ static void prefmenu ()
 #ifdef HW_WUP
   sprintf (items[PREF_ALLFILES].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
   sprintf (items[PREF_PERSYS].text, "Device Per System: %s", config.l_per_system ? "ON" : "OFF");
-  m->max_items = PREFS_MAX_ITEMS;
+  prefs_layout(m);
 #else
   m->max_items = 15;
 #endif
@@ -950,7 +973,16 @@ static void prefmenu ()
 
   while (quit == 0)
   {
+#ifdef HW_WUP
+    /* the rows in their order, with the texts of now */
+    prefs_layout(m);
+#endif
     ret = GUI_RunMenu(m);
+#ifdef HW_WUP
+    /* the place of the row that was clicked -> its own number */
+    if ((ret >= 0) && (ret < m->max_items))
+      ret = prefs_order[ret];
+#endif
 
     switch (ret)
     {
@@ -995,8 +1027,7 @@ static void prefmenu ()
           }
         }
         sprintf (items[3].text, "ROM Load Device: %s", bd_label(config.l_device));
-        /* Device Per System is a row only with SD + USB */
-        m->max_items = PREFS_MAX_ITEMS;
+        /* Device Per System is a row only with SD + USB (prefs_layout) */
         break;
 #endif
 #ifdef HW_RVL
