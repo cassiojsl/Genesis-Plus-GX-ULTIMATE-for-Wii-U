@@ -1221,6 +1221,12 @@ static void aspect_ratio(int *xscale, int *yscale)
     /* the Wii U picture is always 16:9: ORIGINAL keeps the game at 4:3 */
     *xscale = (*xscale * 3) / 4;
 
+    /* 32X: the picture has no border lines (224 or 240 lines), so it would
+       leave black bands above and below; as on a TV and in RetroArch it fills
+       the 4:3 (480 units), like the Mega Drive with its border */
+    if (pico32x_active && (config.aspect == 1))
+      *yscale = 120;
+
     /* PIXEL PERFECT (the ORIGINAL 16:9 setting of the Wii): every pixel of
        the game the same whole number of pixels of the 1280x720 screen. In
        640x480 units, a screen pixel is 1/2 across and 2/3 down; xscale and
