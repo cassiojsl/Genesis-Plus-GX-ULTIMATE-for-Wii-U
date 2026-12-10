@@ -364,7 +364,7 @@ int ParseDirectory(void)
 
     /* filter entries */
 #ifdef HW_WUP
-    if ((entry->d_type != DT_DIR) && config.game_files_only && (listType >= 0) &&
+    if (!image_filter && (entry->d_type != DT_DIR) && config.game_files_only && (listType >= 0) &&
         !romext_match(listType, entry->d_name))
     {
       continue;
