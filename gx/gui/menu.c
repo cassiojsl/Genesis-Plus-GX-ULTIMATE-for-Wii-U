@@ -2279,6 +2279,10 @@ static void systemmenu ()
 #endif
 static void update_gamma(void)
 {
+#ifdef HW_WUP
+  /* no VI hardware: the picture shown behind the menu is made again */
+  wiiu_video_gamma_refresh();
+#endif
   VIDEO_SetGamma((int)(config.gamma * 10.0));
   VIDEO_Flush();
 }

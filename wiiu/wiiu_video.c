@@ -2161,6 +2161,20 @@ void wiiu_video_capture(void)
   }
 }
 
+/* Gamma Correction menu: the picture behind it is the texture of the last
+   frame, made again with the new setting (a new frame does it in the game) */
+void wiiu_video_gamma_refresh(void)
+{
+  if (!captured || (vwidth <= 0) || (vheight <= 0))
+    return;
+  LOCK();
+  untile();
+  screen_texture();
+  if (screen_tex)
+    screen_upload();
+  UNLOCK();
+}
+
 void wiiu_video_present(void)
 {
   if (captured && (vwidth > 0) && (vheight > 0))
