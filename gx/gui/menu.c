@@ -2339,6 +2339,17 @@ static void update_gamma(void)
 #define SCANLINES_ITEM (VI_OFFSET - 1)
 
 #ifdef HW_WUP
+static void bilinear_text(gui_item *item)
+{
+  static const char *name[3] = {"OFF", "ON", "SHARP"};
+  const int v = (config.bilinear < 3) ? config.bilinear : 0;
+  sprintf (item->text, "Bilinear Filter: %s", name[v]);
+  strcpy (item->comment, (v == 0) ? "Sharp pixels, uneven when the size is not whole" :
+                         (v == 1) ? "Smooth picture" : "Sharp and even pixels, a little soft");
+}
+#endif
+
+#ifdef HW_WUP
 /* the Scanlines window (as the Gamma Correction one): the game picture is
    behind it with the scanlines of the value shown */
 static s16 scanlines_percent;
@@ -2485,7 +2496,11 @@ static void videomenu ()
   else
     sprintf (items[2].text, "VSYNC: OFF");
 
+#ifdef HW_WUP
+  bilinear_text(&items[3]);
+#else
   sprintf (items[3].text, "Bilinear Filter: %s", config.bilinear ? " ON" : "OFF");
+#endif
 #ifndef HW_WUP
   sprintf (items[4].text, "Deflickering Filter: %s", config.vfilter ? "AUTO" : "OFF");
 #endif
@@ -2649,8 +2664,13 @@ static void videomenu ()
 
       case 3: /*** GX Texture filtering ***/
       {
+#ifdef HW_WUP
+        config.bilinear = (config.bilinear + 1) % 3;  /* OFF, ON, SHARP */
+        bilinear_text(&items[3]);
+#else
         config.bilinear ^= 1;
         sprintf (items[3].text, "Bilinear Filter: %s", config.bilinear ? " ON" : "OFF");
+#endif
         break;
       }
 

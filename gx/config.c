@@ -179,6 +179,10 @@ static int config_load(void)
     {
       config.game_files_only = 1;  /* Show All Files: OFF */
     }
+    if (config.bilinear > 2)
+    {
+      config.bilinear = 0;  /* OFF, ON, and SHARP on the Wii U */
+    }
     if ((size <= (long)offsetof(t_config, l_per_system)) || (config.l_per_system > 1))
     {
       config.l_per_system = 1;

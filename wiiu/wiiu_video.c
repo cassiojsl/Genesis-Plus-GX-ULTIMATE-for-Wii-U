@@ -1405,12 +1405,17 @@ static void screen_upload(void)
   SDL_UpdateTexture(screen_tex, NULL, screen_conv, vwidth * 4);
 }
 
+/* config.bilinear on the Wii U: OFF (sharp pixels), ON (smooth), SHARP (whole
+   number enlargement, then smoothed: every pixel the same, not too soft) */
+#define FILTER_BILINEAR 1
+#define FILTER_SHARP    2
+
 static void screen_texture(void)
 {
   screen_format();
   if (screen_tex && (screen_w == vwidth) && (screen_h == vheight))
   {
-    SDL_SetTextureScaleMode(screen_tex, config.bilinear ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+    SDL_SetTextureScaleMode(screen_tex, (config.bilinear == FILTER_BILINEAR) ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
     return;
   }
   if (screen_tex) SDL_DestroyTexture(screen_tex);
@@ -1421,7 +1426,7 @@ static void screen_texture(void)
   if (screen_tex)
   {
     SDL_SetTextureBlendMode(screen_tex, SDL_BLENDMODE_BLEND);
-    SDL_SetTextureScaleMode(screen_tex, config.bilinear ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+    SDL_SetTextureScaleMode(screen_tex, (config.bilinear == FILTER_BILINEAR) ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
   }
 }
 
@@ -1808,7 +1813,7 @@ static void draw_game(u8 alpha)
   const f32 sx = (f32)SCREEN_W / 640.0f, sy = (f32)SCREEN_H / 480.0f;
   SDL_Rect area, src, dst;
   f32 xsize = 1.0f, ysize = 1.0f, cx, cy, dw, dh;
-  int hole, cropped;
+  int hole, cropped, sharp;
 
   /* PIXEL PERFECT: whole numbers of screen pixels, so no Auto Crop scaling
      and no smoothing */
@@ -1874,9 +1879,12 @@ static void draw_game(u8 alpha)
     SDL_RenderCopy(renderer, bezel_tex, NULL, NULL); /* background */
   }
 
-  if (perfect || config.bilinear || !(cropped || bezel_tex) || !sharp_copy(&src, &dst))
+  /* the sharp scaling: always with SHARP, with OFF when the picture is cropped
+     or in a bezel; never with ON (smooth) or in PIXEL PERFECT */
+  sharp = (config.bilinear == FILTER_SHARP) || (!config.bilinear && (cropped || bezel_tex));
+  if (perfect || (config.bilinear == FILTER_BILINEAR) || !sharp || !sharp_copy(&src, &dst))
   {
-    SDL_SetTextureScaleMode(screen_tex, (config.bilinear && !perfect) ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+    SDL_SetTextureScaleMode(screen_tex, ((config.bilinear == FILTER_BILINEAR) && !perfect) ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
     SDL_SetTextureAlphaMod(screen_tex, alpha);
     SDL_RenderCopy(renderer, screen_tex, &src, &dst);
   }
