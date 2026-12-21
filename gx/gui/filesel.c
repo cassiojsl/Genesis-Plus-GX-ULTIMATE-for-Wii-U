@@ -778,6 +778,8 @@ int FileSelector(int type)
   cover_wait = 0;
   back_streak = 0;
   labels_hidden = 0;
+  /* a cover shown the last time hid the TV noise (or the blank disc): back */
+  bg_filesel[7].state |= IMAGE_VISIBLE;
   cover_skip_sel = -1;
   cover_serial++;
 #ifdef HW_WUP
