@@ -551,6 +551,11 @@ void cheevos_draw(void)
  * swapped: RetroArch on a PC), the 8-bit RAM as it is
  * ------------------------------------------------------------------------- */
 
+/* the achievements the server adds as warnings ("Unknown Emulator": the
+   emulator is not one RetroAchievements knows), with ids from this one
+   (RC_CLIENT_ACHIEVEMENT_WARNING_ID of rc_client.c): not shown */
+#define CHEEVOS_WARNING_ID 101000001u
+
 static int peek(uint32_t a)
 {
   switch (console)
@@ -643,6 +648,8 @@ static void RC_CCONV event_handler(const rc_client_event_t *event, rc_client_t *
     case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED:
     {
       const rc_client_achievement_t *a = event->achievement;
+      if (a->id >= CHEEVOS_WARNING_ID)
+        break;
       snprintf(text, sizeof(text), "%s (%u)", a->description ? a->description : "", (unsigned)a->points);
       notify(a->title, text, a->badge_url);
       break;
@@ -925,22 +932,17 @@ void cheevos_reset(void)
 
 int cheevos_list_requested;
 
-/* L3 (GamePad, Pro Controller) held a little, then released: the list */
+/* L3 pressed (GamePad, Pro Controller): the list */
 static void l3_check(void)
 {
-  static uint64_t down;
-  if (wiiu_l3_held())
-  {
-    if (!down)
-      down = wiiu_time_us();
-    return;
-  }
-  if (down && ((wiiu_time_us() - down) >= 300000) && cheevos_has_list())
+  static int was;
+  int now = wiiu_l3_held();
+  if (now && !was && cheevos_has_list())
   {
     cheevos_list_requested = 1;
     ConfigRequested = 1;
   }
-  down = 0;
+  was = now;
 }
 
 void cheevos_frame(void)
@@ -977,9 +979,9 @@ void cheevos_idle(void)
  * or "View Achievements" in the RetroAchievements page)
  * ------------------------------------------------------------------------- */
 
-#define LIST_ROWS  5      /* rows on screen */
+#define LIST_ROWS  4      /* rows on screen */
 #define LIST_Y     112
-#define LIST_H     62
+#define LIST_H     78
 
 typedef struct
 {
@@ -1010,7 +1012,7 @@ static void list_draw(int top, int sel, const char *head1, const char *head2)
   static gx_texture *bg, *banner;
   const GXColor yellow = {0xff, 0xd0, 0x40, 0xff}, white = {0xff, 0xff, 0xff, 0xff};
   const GXColor grey = {0xa0, 0xa0, 0xa8, 0xff}, dark = {0x10, 0x10, 0x18, 0xff};
-  const int bw = 36, bh = 48;
+  const int bw = 46, bh = 62;
   int i;
 
   if (!bg)
@@ -1022,15 +1024,15 @@ static void list_draw(int top, int sel, const char *head1, const char *head2)
     gxDrawTextureRepeat(bg, 0, 0, 640, 480, 255);
   if (banner)
     gxDrawTexture(banner, 0, 0, 640, 108, 255);
-  FONT_write((char *)head1, 22, 10, 50, 620, white);
-  FONT_write((char *)head2, 16, 12, 84, 616, yellow);
+  FONT_write((char *)head1, 26, 10, 52, 620, white);
+  FONT_write((char *)head2, 19, 12, 88, 616, yellow);
 
   for (i = 0; i < LIST_ROWS; i++)
   {
     int n = top + i;
     int y = LIST_Y + i * LIST_H;
     list_row_t *r;
-    int tx = 24 + bw + 12;
+    int tx = 26 + bw + 12;
     int unlocked;
     char pts[16];
     if (n >= row_count)
@@ -1056,20 +1058,24 @@ static void list_draw(int top, int sel, const char *head1, const char *head2)
       gxDrawRectangle(26, y + (LIST_H - 6 - bh) / 2, bw, bh, 120, (GXColor){0x50, 0x50, 0x58, 0xff});
 
     snprintf(pts, sizeof(pts), "%u pts", (unsigned)r->a->points);
-    FONT_alignRight(pts, 14, 612, y + 22, unlocked ? yellow : grey);
-    FONT_write((char *)r->a->title, 17, tx, y + 22, 520 - tx, unlocked ? yellow : white);
-    FONT_write((char *)r->a->description, 14, tx, y + 44, 612 - tx - 4, grey);
+    FONT_alignRight(pts, 18, 612, y + 28, unlocked ? yellow : grey);
+    FONT_write((char *)r->a->title, 22, tx, y + 28, 530 - tx, unlocked ? yellow : white);
+    {
+      /* the description stops before the progress bar, when there is one */
+      int dx = (!unlocked && r->a->measured_progress[0]) ? 504 : 612;
+      FONT_write((char *)r->a->description, 18, tx, y + 58, dx - tx - 4, grey);
+    }
 
     /* progress (as "35/100") with a bar, for the locked ones that count */
     if (!unlocked && r->a->measured_progress[0])
     {
-      int bx = 520, bwid = 92, by = y + 36;
+      int bx = 512, bwid = 100, by = y + 44;
       int fill = (int)(bwid * r->a->measured_percent / 100.0f);
       if (fill < 0) fill = 0;
       if (fill > bwid) fill = bwid;
       gxDrawRectangle(bx, by, bwid, 6, 200, (GXColor){0x40, 0x40, 0x48, 0xff});
       gxDrawRectangle(bx, by, fill, 6, 255, yellow);
-      FONT_alignRight((char *)r->a->measured_progress, 12, 612, by + 18, grey);
+      FONT_alignRight((char *)r->a->measured_progress, 15, 612, by + 22, grey);
     }
   }
 
@@ -1077,7 +1083,7 @@ static void list_draw(int top, int sel, const char *head1, const char *head2)
     FONT_writeCenter("^", 18, 300, 340, LIST_Y - 4, white);
   if (top + LIST_ROWS < row_count)
     FONT_writeCenter("v", 18, 300, 340, LIST_Y + LIST_ROWS * LIST_H + 8, white);
-  FONT_write("B / L3: Back", 14, 16, 470, 300, grey);
+  FONT_write("B / L3: Back", 16, 16, 472, 300, grey);
   gxSetScreen();
 }
 
@@ -1103,7 +1109,7 @@ void cheevos_list_screen(void)
   /* the buckets in order (recently unlocked, almost there, locked, ...) in one list */
   row_count = 0;
   for (i = 0; i < (int)list->num_buckets; i++)
-    row_count += list->buckets[i].num_achievements;
+    row_count += list->buckets[i].num_achievements;   /* at most: the warnings are left out below */
   rows = (list_row_t *)calloc(row_count ? row_count : 1, sizeof(list_row_t));
   if (!rows)
   {
@@ -1113,7 +1119,8 @@ void cheevos_list_screen(void)
   row_count = 0;
   for (i = 0; i < (int)list->num_buckets; i++)
     for (j = 0; j < (int)list->buckets[i].num_achievements; j++)
-      rows[row_count++].a = list->buckets[i].achievements[j];
+      if (list->buckets[i].achievements[j]->id < CHEEVOS_WARNING_ID)
+        rows[row_count++].a = list->buckets[i].achievements[j];
   list_serial++;
 
   g = rc_client_get_game_info(client);
