@@ -1932,6 +1932,22 @@ void gx_cheat_ram(unsigned int addr, unsigned int data, int word)
 #endif
 }
 
+/* RetroAchievements (gx/utils/cheevos.c): the 68k RAM (which 0) and the 32X
+   SDRAM (which 1), in the order of the host (16-bit words), with their size */
+void *gx_32x_ram(int which, unsigned int *size)
+{
+   if (which == 0) {
+      *size = 0x10000;
+      return PicoMem.ram;
+   }
+   if (which == 1 && (PicoIn.AHW & PAHW_32X) && Pico32xMem != NULL) {
+      *size = sizeof(Pico32xMem->sdram);
+      return Pico32xMem->sdram;
+   }
+   *size = 0;
+   return NULL;
+}
+
 void gx_m68k_set_overclock(int percent)
 {
    PicoIn.overclockM68k = (percent > 0) ? percent : 0;

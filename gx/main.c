@@ -55,6 +55,9 @@
 #include "file_load.h"
 #include "filesel.h"
 #include "cheats.h"
+#ifdef HW_WUP
+#include "cheevos.h"
+#endif
 #include "md_ntsc.h"
 
 #include <fat.h>
@@ -93,6 +96,9 @@ static void Reload_cb(void)
  ***************************************************************************/
 static void Reset_cb(void)
 {
+#ifdef HW_WUP
+  cheevos_reset();
+#endif
   if (system_hw & SYSTEM_MD)
   {
     /* Soft Reset */
@@ -181,6 +187,9 @@ static void run_frames(int (*frame)(void), int is_32x)
 
   while (1)
   {
+    /* RetroAchievements: the memory after the frame (the other core waits) */
+    cheevos_frame();
+
     /* this frame: its picture and its sound */
     if (drawn)
       wiiu_video_capture();
@@ -337,6 +346,11 @@ static void run_emulation(void)
     
     /* show menu */
     ConfigRequested = 0;
+#ifdef HW_WUP
+    if (cheevos_list_requested)
+      cheevos_list_screen();
+    else
+#endif
     mainmenu();
 
     /* restart video & audio */
@@ -379,6 +393,11 @@ void reloadrom(void)
 {
   /* the game's own video, audio and system options, if it has them */
   gamesettings_load();
+
+#ifdef HW_WUP
+  /* RetroAchievements: the game is told before the cheats change its ROM */
+  cheevos_game_start();
+#endif
 
   /* Sega 32X game: loaded by PicoDrive already (gx/pico32x.c) */
   if (pico32x_active)
@@ -461,6 +480,10 @@ void shutdown(void)
 {
   /* save current config */
   config_save();
+
+#ifdef HW_WUP
+  cheevos_shutdown();
+#endif
 
   /* auto-save State file */
   slot_autosave(config.s_default,config.s_device);
@@ -726,6 +749,11 @@ int main (int argc, char *argv[])
   history_default();
   config_default();
   init_machine();
+
+#ifdef HW_WUP
+  /* RetroAchievements: the login with the token kept, if any */
+  cheevos_init();
+#endif
 
   /* file autoloading */
   int autoload = config.autoload;

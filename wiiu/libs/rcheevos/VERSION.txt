@@ -1,0 +1,2 @@
+v12.5.0 (1433173) de https://github.com/RetroAchievements/rcheevos, sem rc_libretro e rc_client_raintegration
+alloc.c renomeado para rc_alloc.c (o mesmo nome do Alloc.c do lzma num disco sem maiúsculas)

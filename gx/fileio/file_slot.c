@@ -43,6 +43,9 @@
 #include "gui.h"
 #include "filesel.h"
 #include "saveicon.h"
+#ifdef HW_WUP
+#include "cheevos.h"
+#endif
 
 /**
  * fix for latest devkitpro
@@ -622,6 +625,10 @@ int slot_load(int slot, int device)
       GUI_WaitPrompt("Error","Invalid state file !");
       return 0;
     }
+#ifdef HW_WUP
+    /* RetroAchievements: the conditions start again from this state */
+    cheevos_reset();
+#endif
   }
   else
   {

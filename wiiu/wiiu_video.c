@@ -68,6 +68,7 @@
 #define DCStoreRangeNoSync wut_DCStoreRangeNoSync
 #define ICBlockInvalidate wut_ICBlockInvalidate
 #include <SDL.h>
+#include <SDL_syswm.h>
 #include <SDL_ttf.h>
 #include <SDL_image.h>
 #undef BOOL
@@ -100,6 +101,7 @@
 #include "bezel.h"
 #include "cover.h"
 #include "coverindex.h"
+#include "cheevos.h"
 #include <sys/stat.h>
 #include <dirent.h>
 #include <coreinit/thread.h>
@@ -1304,6 +1306,147 @@ void gxSetScreen(void)
   UNLOCK();
   pump_events();
   gx_input_UpdateMenu();
+
+  /* RetroAchievements: the answers of the server while in the menus */
+  cheevos_idle();
+}
+
+/****************************************************************************
+ * Software keyboard of the Wii U (SDL draws it when the picture is shown,
+ * and gets the controllers from wiiu_wpad_scan and wiiu_drc_scan)
+ ****************************************************************************/
+
+static int keyboard_buttons_held(void)
+{
+  int chan;
+  if (wiiu_drc()->connected && wiiu_drc()->held)
+    return 1;
+  for (chan = 0; chan < 4; chan++)
+    if (wiiu_wpad(chan)->connected && wiiu_wpad(chan)->held)
+      return 1;
+  return 0;
+}
+
+static void keyboard_frame(void (*redraw)(void))
+{
+  wiiu_wpad_scan();
+  wiiu_drc_scan();
+  if (redraw)
+    redraw();
+  else
+    gxClearScreen((GXColor)BLACK);
+  VIDEO_WaitVSync();
+  LOCK();
+  SDL_RenderPresent(renderer);
+  UNLOCK();
+}
+
+/* frames until the keyboard is gone (its closing animation), 2 s at most */
+static void keyboard_wait_hidden(void (*redraw)(void))
+{
+  int i;
+  for (i = 0; (i < 120) && SDL_IsScreenKeyboardShown(window); i++)
+  {
+    keyboard_frame(redraw);
+    /* the keyboard moves on in the events of SDL (WIIU_SWKBD_Calc) */
+    SDL_PumpEvents();
+  }
+}
+
+int wiiu_keyboard(const char *hint, const char *initial, int password, char *out, int size,
+                  void (*redraw)(void))
+{
+  SDL_Event ev;
+  int len = 0, done = -1, wait, shown = 0, frames = 0;
+
+  if (!out || (size <= 0))
+    return 0;
+  out[0] = 0;
+
+  /* the end of the typing comes as a window manager event */
+  SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
+  SDL_EventState(SDL_TEXTINPUT, SDL_ENABLE);
+  pump_events();
+
+  /* a keyboard closed just before (the user name, then the password) is
+     still going away: the system does not open another one until it is
+     gone, and the typing would wait for it for ever */
+  keyboard_wait_hidden(redraw);
+
+  SDL_WiiUSetSWKBDShowWordSuggestions(SDL_FALSE);
+  SDL_WiiUSetSWKBDHintText(hint);
+  SDL_WiiUSetSWKBDInitialText(initial);
+  if (password)
+    SDL_WiiUSetSWKBDPasswordMode(SDL_WIIU_SWKBD_PASSWORD_MODE_FADE);
+  SDL_StartTextInput();
+
+  while (done < 0)
+  {
+    keyboard_frame(redraw);
+
+    /* the keyboard never came, or went away without OK nor Cancel: as
+       cancelled, the menu does not stay waiting for it */
+    if (SDL_IsScreenKeyboardShown(window))
+      shown = 1;
+    else if (shown || (++frames > 120))
+      break;
+
+    while (SDL_PollEvent(&ev))
+    {
+      switch (ev.type)
+      {
+        case SDL_QUIT:
+          shutdown();
+          SDL_Quit();
+          exit(0);
+
+        case SDL_TEXTINPUT:
+        {
+          /* the text comes in pieces, between OK_START and OK_FINISH */
+          int n = (int)strlen(ev.text.text);
+          if (len + n < size)
+          {
+            memcpy(out + len, ev.text.text, n);
+            len += n;
+            out[len] = 0;
+          }
+          break;
+        }
+
+        case SDL_SYSWMEVENT:
+          if (ev.syswm.msg && (ev.syswm.msg->subsystem == SDL_SYSWM_WIIU))
+          {
+            unsigned event = ev.syswm.msg->msg.wiiu.event;
+            if (event == SDL_WIIU_SYSWM_SWKBD_OK_START_EVENT)
+            {
+              len = 0;
+              out[0] = 0;
+            }
+            else if (event == SDL_WIIU_SYSWM_SWKBD_OK_FINISH_EVENT)
+              done = 1;
+            else if (event == SDL_WIIU_SYSWM_SWKBD_CANCEL_EVENT)
+              done = 0;
+          }
+          break;
+      }
+    }
+  }
+
+  SDL_StopTextInput();
+  /* gone before the next one (or the menu) */
+  keyboard_wait_hidden(redraw);
+  SDL_EventState(SDL_SYSWMEVENT, SDL_DISABLE);
+  if (done < 0)
+    done = 0;
+
+  /* the button that closed the keyboard (A, B) must not act in the menu:
+     wait for it to be released (one second at most) */
+  for (wait = 0; (wait < 60) && keyboard_buttons_held(); wait++)
+    keyboard_frame(redraw);
+
+  if (!done)
+    out[0] = 0;
+  return done;
 }
 
 /****************************************************************************
@@ -2408,6 +2551,9 @@ void wiiu_video_present(void)
         FONT_write(msg, 20, cap_fps_x, 40, 640, (GXColor)WHITE);
       }
     }
+
+    /* RetroAchievements: unlocks and messages */
+    cheevos_draw();
 
     LOCK();
     present();

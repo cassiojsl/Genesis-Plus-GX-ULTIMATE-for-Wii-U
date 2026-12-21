@@ -52,6 +52,9 @@
 #include "autocrop.h"
 #include "gamesettings.h"
 #include "coverdl.h"
+#ifdef HW_WUP
+#include "cheevos.h"
+#endif
 
 #ifdef HW_RVL
 #include <ogc/usbmouse.h>
@@ -179,6 +182,9 @@ void (*reload)(void);
 static void ctrlmenu_cb(void);
 static void savemenu_cb(void);
 static void mainmenu_cb(void);
+#ifdef HW_WUP
+static void cheevos_cb(void);
+#endif
 
 /*****************************************************************************/
 /*  Generic Buttons data                                                     */
@@ -527,8 +533,21 @@ static gui_item items_prefs[] =
   {NULL,NULL,"Show All Files: OFF",     "OFF: only the game files of each system",         56,132,276,48},
   {NULL,NULL,"Device Per System: OFF",  "ON: each system keeps its own SD or USB",         56,132,276,48},
   {NULL,NULL,"Check for Updates",       "Download the latest version from GitHub",         56,132,276,48},
+  {NULL,NULL,"RetroAchievements",       "Achievements account and settings",               56,132,276,48},
 #endif
 };
+
+#ifdef HW_WUP
+/* RetroAchievements (softcore only for now) */
+static gui_item items_cheevos[] =
+{
+  {NULL,NULL,"Achievements: OFF",       "Unlock the achievements of the games (softcore)", 56,132,276,48},
+  {NULL,NULL,"Account: NOT LOGGED IN",  "Log in with the keyboard of the Wii U",           56,132,276,48},
+  {NULL,NULL,"Notifications: ON",       "Show unlocks and messages over the game",         56,132,276,48},
+  {NULL,NULL,"Unofficial: OFF",         "Also the achievements not yet approved",          56,132,276,48},
+  {NULL,NULL,"View Achievements",       "The achievements of this game (L3 while playing)", 56,132,276,48}
+};
+#endif
 
 /* Save Manager */
 static gui_item items_saves[] =
@@ -775,6 +794,22 @@ static gui_menu menu_prefs =
 };
 
 
+#ifdef HW_WUP
+/* RetroAchievements submenu */
+static gui_menu menu_cheevos =
+{
+  "RetroAchievements",
+  0,0,
+  5,4,6,0,
+  items_cheevos,
+  buttons_list,
+  bg_list,
+  {&action_cancel, &action_select},
+  {&arrow_up,&arrow_down},
+  cheevos_cb
+};
+#endif
+
 /* Save Manager menu */
 static gui_menu menu_saves =
 {
@@ -867,10 +902,152 @@ static void next_menu_music(char (*names)[BEZEL_NAME_MAX], int count)
 /* rows of the GUI Settings menu from Screen Width on: the Wii U has no
    Screen Width (it sets the Wii video signal, the Wii U picture is fixed) */
 #ifdef HW_WUP
-enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES, PREF_PERSYS, PREF_UPDATE };
+/****************************************************************************
+ * RetroAchievements menu (Menu Settings): the account, logged in with the
+ * software keyboard of the Wii U, and the settings (softcore only for now)
+ ****************************************************************************/
 
-/* The rows of the menu on the Wii U have their own order: Download Covers
-   first, Device Per System under ROM Load Device (only with SD + USB). The
+/* the menu behind the keyboard */
+/* the tip at the right of the RetroAchievements page: how to open the list */
+static void cheevos_cb(void)
+{
+  const GXColor yellow = {0xff, 0xd0, 0x40, 0xff}, white = {0xff, 0xff, 0xff, 0xff};
+  const GXColor grey = {0xb0, 0xb0, 0xb8, 0xff};
+  int x = 396, y = 150, w = 230, h = 196;
+
+  gxDrawRectangle(x, y, w, h, 190, (GXColor){0x10, 0x10, 0x18, 0xff});
+  gxDrawRectangle(x, y, w, 3, 255, yellow);
+  FONT_writeCenter("Tip", 20, x, x + w, y + 34, yellow);
+  FONT_writeCenter("Press L3 while playing", 17, x, x + w, y + 72, white);
+  FONT_writeCenter("to see the achievements", 17, x, x + w, y + 96, white);
+  FONT_writeCenter("of the game", 17, x, x + w, y + 120, white);
+  FONT_writeCenter("GamePad or Pro Controller", 14, x, x + w, y + 158, grey);
+  FONT_writeCenter("(or View Achievements)", 14, x, x + w, y + 180, grey);
+}
+
+static void cheevos_redraw(void)
+{
+  GUI_DrawMenu(&menu_cheevos);
+}
+
+static void cheevos_labels(gui_item *items)
+{
+  sprintf(items[0].text, "Achievements: %s", config.cheevos_enable ? "ON" : "OFF");
+  if (CHEEVOS_LOGGED_IN())
+  {
+    snprintf(items[1].text, sizeof(items[1].text), "Account: %.50s", config.cheevos_user);
+    sprintf(items[1].comment, "Log out of RetroAchievements");
+  }
+  else
+  {
+    sprintf(items[1].text, "Account: NOT LOGGED IN");
+    sprintf(items[1].comment, "Log in with the keyboard of the Wii U");
+  }
+  sprintf(items[2].text, "Notifications: %s", config.cheevos_notify ? "ON" : "OFF");
+  sprintf(items[3].text, "Unofficial: %s", config.cheevos_unofficial ? "ON" : "OFF");
+}
+
+static void cheevos_login_menu(void)
+{
+  char user[CHEEVOS_USER_MAX];
+  char password[CHEEVOS_PASSWORD_MAX];
+  char msg[128];
+  int ok;
+
+  if (!wiiu_keyboard("RetroAchievements user name", config.cheevos_user[0] ? config.cheevos_user : NULL,
+                     0, user, sizeof(user), cheevos_redraw) || !user[0])
+    return;
+  if (!wiiu_keyboard("RetroAchievements password", NULL, 1, password, sizeof(password), cheevos_redraw) ||
+      !password[0])
+  {
+    memset(password, 0, sizeof(password));
+    return;
+  }
+
+  GUI_MsgBoxOpen("RetroAchievements", "Logging in...", 1);
+  ok = cheevos_login(user, password, msg, sizeof(msg));
+  memset(password, 0, sizeof(password));
+  GUI_MsgBoxClose();
+
+  if (ok)
+  {
+    /* logging in is asking for the achievements */
+    config.cheevos_enable = 1;
+    config_save();
+  }
+  /* a message box line is 63 characters at most */
+  msg[63] = 0;
+  GUI_WaitPrompt(ok ? "RetroAchievements" : "Login failed", msg);
+}
+
+static void cheevosmenu(void)
+{
+  int ret;
+  gui_menu *m = &menu_cheevos;
+  gui_item *items = m->items;
+
+  cheevos_labels(items);
+  GUI_InitMenu(m);
+  GUI_SlideMenuTitle(m,strlen("Retro"));
+
+  while (1)
+  {
+    ret = GUI_RunMenu(m);
+
+    switch (ret)
+    {
+      case 0:
+        if (!config.cheevos_enable && !CHEEVOS_LOGGED_IN())
+          GUI_WaitPrompt("RetroAchievements", "Log in first (Account)");
+        else
+          config.cheevos_enable ^= 1;
+        break;
+
+      case 1:
+        if (!CHEEVOS_LOGGED_IN())
+          cheevos_login_menu();
+        else if (GUI_WaitConfirm("RetroAchievements", "Log out of this account ?"))
+        {
+          cheevos_logout();
+          config.cheevos_enable = 0;
+          config_save();
+        }
+        break;
+
+      case 2:
+        config.cheevos_notify ^= 1;
+        break;
+
+      case 3:
+        config.cheevos_unofficial ^= 1;
+        break;
+
+      case 4:
+        if (!cheevos_has_list())
+          GUI_WaitPrompt("RetroAchievements", "Load a game with achievements first");
+        else
+        {
+          GUI_DeleteMenu(m);
+          cheevos_list_screen();
+          GUI_InitMenu(m);
+        }
+        break;
+
+      case -1:
+        GUI_DeleteMenu(m);
+        /* the client of rcheevos takes the new settings */
+        cheevos_settings_changed();
+        return;
+    }
+
+    cheevos_labels(items);
+  }
+}
+
+enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES, PREF_PERSYS, PREF_UPDATE, PREF_CHEEVOS };
+
+/* The rows of the menu on the Wii U have their own order: Check for Updates,
+   Download Covers and RetroAchievements first, Device Per System under ROM Load Device (only with SD + USB). The
    code of prefmenu keeps the rows by their own number (items_prefs); the menu
    shows a copy of them in this order (prefs_view), and prefs_order says which
    row each place is. */
@@ -880,8 +1057,9 @@ static int prefs_order[sizeof(items_prefs) / sizeof(items_prefs[0])];
 static void prefs_layout(gui_menu *m)
 {
   int n = 0, i;
-  prefs_order[n++] = PREF_COVERS;
   prefs_order[n++] = PREF_UPDATE;
+  prefs_order[n++] = PREF_COVERS;
+  prefs_order[n++] = PREF_CHEEVOS;
   for (i = 0; i <= 3; i++)
     prefs_order[n++] = i;
   if (config.l_device == TYPE_MODE_ALL)
@@ -1449,6 +1627,12 @@ static void prefmenu ()
       case PREF_ALLFILES:   /*** Show All Files: every file in the ROM browser, or the game files of the system ***/
         config.game_files_only ^= 1;
         sprintf (items[PREF_ALLFILES].text, "Show All Files: %s", config.game_files_only ? "OFF" : "ON");
+        break;
+
+      case PREF_CHEEVOS:   /*** RetroAchievements account and settings ***/
+        GUI_DeleteMenu(m);
+        cheevosmenu();
+        GUI_InitMenu(m);
         break;
 
       case PREF_PERSYS:   /*** Device Per System: each system keeps its own place (SD or USB) ***/
@@ -5514,6 +5698,9 @@ void mainmenu(void)
         gxClearScreen((GXColor)BLACK);
         gxSetScreen();
 
+#ifdef HW_WUP
+        cheevos_reset();
+#endif
         if (pico32x_active)
         {
           /* 32X game (PicoDrive) */
