@@ -167,6 +167,7 @@ typedef struct
   uint8 l_per_system;          /* Wii U, ROM Load Device SD + USB: 1, each system keeps its own place (l_place_sys) */
   uint8 l_place_sys[FILETYPE_MAX];  /* the place (TYPE_SD, TYPE_USB) of each system: MD, CD, MS, GG, SG, 32X */
   uint8 h40_extra_columns;     /* widescreen (Genesis Plus GX Wide): extra 8-pixel columns of a 40-cell picture, 0 (off) to WIDE_COLUMNS_MAX, even */
+  uint8 h40_extra_columns_alpha;  /* how visible the extra columns are, 10 to 100 % (by 10) */
 } t_config;
 
 #define WIDE_COLUMNS_MAX 24

@@ -5236,6 +5236,24 @@ void remap_line(int line)
       }
       while (--width);
     }
+    else if (config.h40_extra_columns && (config.h40_extra_columns_alpha < 100) && (reg[12] & 0x01))
+    {
+      /* widescreen extra columns (Genesis Plus GX Wide) translucent: the
+         left and right runs are darker, the centre is copied as it is */
+      int left = config.h40_extra_columns * 4 + 1;
+      int right = config.h40_extra_columns * 4;
+      if ((left + right) > width)
+      {
+        do { RENDER_PIXEL_LOWER_ALPHA(src, dst, pixel, config.h40_extra_columns_alpha); } while (--width);
+      }
+      else
+      {
+        int centre = width - left - right;
+        while (left-- > 0) RENDER_PIXEL_LOWER_ALPHA(src, dst, pixel, config.h40_extra_columns_alpha);
+        while (centre-- > 0) *dst++ = pixel[*src++];
+        while (right-- > 0) RENDER_PIXEL_LOWER_ALPHA(src, dst, pixel, config.h40_extra_columns_alpha);
+      }
+    }
     else
     {
       do

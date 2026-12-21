@@ -494,7 +494,7 @@ static gui_item items_video[] =
   {NULL,NULL,"NTSC Color Fringing: 0.0",    "Adjust artifacts caused by brightness changes",     56,132,276,48},
   {NULL,NULL,"Borders: OFF",                "Enable/Disable overscan emulation",                 56,132,276,48},
   {NULL,NULL,"GG screen: ORIGINAL",         "Enable/Disable Game Gear extended screen",          56,132,276,48},
-  {NULL,NULL,"Widescreen Hack: OFF",        "Extra columns on each side of 40-cell games",       56,132,276,48},
+  {NULL,NULL,"Widescreen Hack: OFF",        "Extra columns to draw in H40 for widescreen",       56,132,276,48},
   {NULL,NULL,"Aspect: ORIGINAL (4:3)",      "Select display aspect ratio",                       56,132,276,48},
   {NULL,NULL,"Screen Position (+0,+0)",     "Adjust display position",                           56,132,276,48},
   {NULL,NULL,"Screen Scaling (+0,+0)",      "Adjust display scaling",                            56,132,276,48}
@@ -2581,6 +2581,11 @@ static void widescreen_label(gui_item *item)
     sprintf(item->text, "Widescreen Hack: OFF");
 }
 
+/* the Extra Columns Alpha row of the Widescreen Hack (shown only when it is on) */
+static gui_item item_wide_alpha =
+  {NULL,NULL,"Extra Columns Alpha: 100%",   "Translucency of the extra columns",                 56,132,276,48};
+static gui_item video_view[sizeof(items_video) / sizeof(items_video[0]) + 1];
+
 static void videomenu ()
 {
   u16 state[2];
@@ -2677,7 +2682,7 @@ static void videomenu ()
 
   strcpy(items[VI_OFFSET+2+ntsc_offset].comment, "Enable/Disable overscan emulation");
   strcpy(items[VI_OFFSET+3+ntsc_offset].comment, "Enable/Disable Game Gear extended screen");
-  strcpy(items[VI_OFFSET+4+ntsc_offset].comment, "Extra columns on each side of 40-cell games");
+  strcpy(items[VI_OFFSET+4+ntsc_offset].comment, "Extra columns to draw in H40 for widescreen");
   strcpy(items[VI_OFFSET+5+ntsc_offset].comment, "Select display aspect ratio");
   strcpy(items[VI_OFFSET+6+ntsc_offset].comment, "Adjust display position");
   strcpy(items[VI_OFFSET+7+ntsc_offset].comment, "Adjust display scaling");
@@ -2722,7 +2727,37 @@ static void videomenu ()
 
   while (quit == 0)
   {
+    /* with the Widescreen Hack on, the menu shows a copy of the rows with
+       Extra Columns Alpha under it; the rows keep their own numbers */
+    int rows = m->max_items;
+    int alpha_row = -1;
+    if (config.h40_extra_columns)
+    {
+      alpha_row = VI_OFFSET + 5 + ntsc_offset;
+      memcpy(video_view, items, alpha_row * sizeof(gui_item));
+      video_view[alpha_row] = item_wide_alpha;
+      memcpy(&video_view[alpha_row + 1], &items[alpha_row], (rows - alpha_row) * sizeof(gui_item));
+      sprintf(video_view[alpha_row].text, "Extra Columns Alpha: %d%%", config.h40_extra_columns_alpha);
+      m->items = video_view;
+      m->max_items = rows + 1;
+    }
+
     ret = GUI_RunMenu(m);
+
+    m->items = items;
+    m->max_items = rows;
+    if (alpha_row >= 0)
+    {
+      if (ret == alpha_row)
+      {
+        s16 alpha = config.h40_extra_columns_alpha;
+        GUI_OptionBox(m,0,"Extra columns alpha %",(void *)&alpha,10,10,100,1);
+        config.h40_extra_columns_alpha = (u8)alpha;
+        continue;
+      }
+      if (ret > alpha_row)
+        ret--;
+    }
 
     if (ret > (VI_OFFSET + 1))
     {
