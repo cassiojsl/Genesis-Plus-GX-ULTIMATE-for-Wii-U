@@ -85,6 +85,7 @@
 #include <ogc/lwp_watchdog.h>
 #ifdef HW_WUP
 #include "wiiu_bridge.h"
+#include "wiiu_update.h"
 #include "browsedev.h"
 #endif
 
@@ -531,6 +532,7 @@ static gui_item items_prefs[] =
   {NULL,NULL,"Download Covers",         "Get the missing covers from web",                 56,132,276,48},
   {NULL,NULL,"Show All Files: OFF",     "OFF: only the game files of each system",         56,132,276,48},
   {NULL,NULL,"Device Per System: OFF",  "ON: each system keeps its own SD or USB",         56,132,276,48},
+  {NULL,NULL,"Check for Updates",       "Download the latest version from GitHub",         56,132,276,48},
   {NULL,NULL,"RetroAchievements",       "Achievements account and settings",               56,132,276,48},
 #endif
 };
@@ -1042,7 +1044,7 @@ static void cheevosmenu(void)
   }
 }
 
-enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES, PREF_PERSYS, PREF_CHEEVOS };
+enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES, PREF_PERSYS, PREF_UPDATE, PREF_CHEEVOS };
 
 /* The rows of the menu on the Wii U have their own order: Download Covers
    and RetroAchievements first, Device Per System under ROM Load Device (only with SD + USB). The
@@ -1056,6 +1058,7 @@ static void prefs_layout(gui_menu *m)
 {
   int n = 0, i;
   prefs_order[n++] = PREF_COVERS;
+  prefs_order[n++] = PREF_UPDATE;
   prefs_order[n++] = PREF_CHEEVOS;
   for (i = 0; i <= 3; i++)
     prefs_order[n++] = i;
@@ -1071,6 +1074,278 @@ static void prefs_layout(gui_menu *m)
 }
 #else
 enum { PREF_SCREEN_W = 9, PREF_CD_LEDS, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES };
+#endif
+
+#ifdef HW_WUP
+/****************************************************************************
+ * Update from GitHub (wiiu/wiiu_update.c)
+ *
+ * Checks the latest release; when it is newer, offers it (with its notes),
+ * downloads it with its progress (B cancels) and restarts the app in the
+ * new version: the file is replaced as the app closes.
+ ****************************************************************************/
+
+/* the release notes: a large window, the text on the left, wrapped to its
+   width, headings in yellow; Up/Down scroll it, A or B closes it */
+#define NOTES_MAX   160
+#define NOTES_SIZE  16
+#define NOTES_LINE  20
+#define NOTES_X     30
+#define NOTES_Y     28
+#define NOTES_W     580
+#define NOTES_H     424
+#define NOTES_TOP   56
+
+static char notes_line[NOTES_MAX][120];
+static u8 notes_head[NOTES_MAX];
+
+/* the text of one paragraph cut in lines of the window's width */
+static int notes_wrap(int n, const char *p, int len, int head, int indent)
+{
+  char word[120];
+  int first = 1;
+
+  while ((len > 0) && (n < NOTES_MAX))
+  {
+    int cut = 0, last = 0;
+    /* the lines after the first of an item start under its text */
+    int pad = (indent && !first) ? 2 : 0;
+    int maxw = NOTES_W - 40 - (pad ? FONT_getWidth("- ", NOTES_SIZE) : 0);
+    /* the longest piece that fits, cut at a space */
+    while (cut < len && cut < 110)
+    {
+      memcpy(word, p, cut + 1);
+      word[cut + 1] = 0;
+      if (FONT_getWidth(word, NOTES_SIZE) > maxw) break;
+      cut++;
+      if ((cut == len) || (p[cut] == ' ')) last = cut;
+    }
+    if (!last) last = cut ? cut : 1;
+    snprintf(notes_line[n], sizeof(notes_line[n]), "%*s%.*s", pad, "", last, p);
+    notes_head[n++] = head;
+    first = 0;
+    p += last;
+    len -= last;
+    while ((len > 0) && (*p == ' ')) { p++; len--; }
+  }
+  return n;
+}
+
+static void update_notes(gui_menu *parent, const char *tag)
+{
+  char title[64], buf[200];
+  const char *p = wiiu_update_notes();
+  int n = 0, top = 0, rows, i, quit = 0;
+  gx_texture *window = gxTextureOpenPNG(Frame_s1_png, 0);
+  gx_texture *bar = gxTextureOpenPNG(Frame_s1_title_png, 0);
+
+  while (*p && (n < NOTES_MAX))
+  {
+    const char *e = strchr(p, '\n');
+    int len = e ? (int)(e - p) : (int)strlen(p);
+    int head = 0, indent = 0, o = 0;
+
+    /* a markdown line: # heading, - item, **bold** */
+    while ((len > 0) && (*p == ' ')) { p++; len--; }
+    if ((len > 0) && (*p == '#'))
+    {
+      head = 1;
+      while ((len > 0) && ((*p == '#') || (*p == ' '))) { p++; len--; }
+    }
+    else if ((len > 1) && ((*p == '-') || (*p == '*')) && (p[1] == ' '))
+      indent = 1;
+    for (i = 0; (i < len) && (o < (int)sizeof(buf) - 1); i++)
+    {
+      if ((p[i] == '*') && (p[i + 1] == '*')) { i++; continue; }
+      if (p[i] == '`') continue;
+      buf[o++] = p[i];
+    }
+    buf[o] = 0;
+
+    if (!o)
+    {
+      /* one empty line between paragraphs */
+      if (n && notes_line[n - 1][0]) { notes_line[n][0] = 0; notes_head[n++] = 0; }
+    }
+    else
+    {
+      /* a space before a heading */
+      if (head && n && notes_line[n - 1][0] && (n < NOTES_MAX)) { notes_line[n][0] = 0; notes_head[n++] = 0; }
+      n = notes_wrap(n, buf, o, head, indent);
+    }
+    p += len;
+    if (*p == '\n') p++;
+  }
+  while (n && !notes_line[n - 1][0]) n--;
+  if (!n)
+  {
+    snprintf(notes_line[0], sizeof(notes_line[0]), "No release notes.");
+    notes_head[0] = 0;
+    n = 1;
+  }
+  snprintf(title, sizeof(title), "What's new in %s", tag);
+  rows = (NOTES_H - NOTES_TOP - 44) / NOTES_LINE;
+
+  while (!quit)
+  {
+    int y = NOTES_Y + NOTES_TOP + 10 + NOTES_SIZE;
+
+    GUI_DrawMenu(parent);
+    if (window) gxDrawTexture(window, NOTES_X, NOTES_Y, NOTES_W, NOTES_H, 240);
+    if (bar) gxDrawTexture(bar, NOTES_X, NOTES_Y, NOTES_W, NOTES_TOP, 255);
+    FONT_writeCenter(title, 20, NOTES_X, NOTES_X + NOTES_W, NOTES_Y + (NOTES_TOP - 20) / 2 + 20, (GXColor)WHITE);
+
+    for (i = 0; (i < rows) && (top + i < n); i++)
+    {
+      GXColor c = notes_head[top + i] ? (GXColor){0xff, 0xd8, 0x40, 0xff} : (GXColor)WHITE;
+      FONT_write(notes_line[top + i], NOTES_SIZE, NOTES_X + 20, y + i * NOTES_LINE, NOTES_W - 40, c);
+    }
+
+    /* the keys, and where the text is */
+    if (n > rows)
+      snprintf(buf, sizeof(buf), "Up/Down: Scroll   A/B: Back   (%d-%d of %d)", top + 1,
+               (top + rows < n) ? top + rows : n, n);
+    else
+      snprintf(buf, sizeof(buf), "A/B: Back");
+    FONT_writeCenter(buf, 14, NOTES_X, NOTES_X + NOTES_W, NOTES_Y + NOTES_H - 16, (GXColor){0xb0, 0xb0, 0xb0, 0xff});
+
+    gxSetScreen();
+
+    if (m_input.keys & PAD_BUTTON_UP)
+    {
+      if (top > 0) top--;
+    }
+    else if (m_input.keys & PAD_BUTTON_DOWN)
+    {
+      if (top + rows < n) top++;
+    }
+    else if (m_input.keys & PAD_BUTTON_LEFT)
+    {
+      top -= rows;
+      if (top < 0) top = 0;
+    }
+    else if (m_input.keys & PAD_BUTTON_RIGHT)
+    {
+      top += rows;
+      if (top > n - rows) top = (n > rows) ? n - rows : 0;
+    }
+    else if (m_input.keys & (PAD_BUTTON_A | PAD_BUTTON_B))
+      quit = 1;
+  }
+
+  gxTextureClose(&window);
+  gxTextureClose(&bar);
+}
+
+/* the download, its progress in the message box: 1 downloaded */
+static int update_download(const char *tag)
+{
+  char title[64], msg[96];
+  int st, last = -1;
+  float f;
+
+  snprintf(title, sizeof(title), "Update %s", tag);
+  GUI_MsgBoxOpen(title, "Connecting...", 1);
+  if (!wiiu_update_start())
+  {
+    GUI_WaitPrompt(title, (char *)wiiu_update_error());
+    return 0;
+  }
+  GUI_MsgBoxHint("B: Cancel");
+  while ((st = wiiu_update_progress(&f)) == 1)
+  {
+    int pct = (int)(f * 100.0f);
+    if (pct != last)
+    {
+      last = pct;
+      snprintf(msg, sizeof(msg), "Downloading... %d%%", pct);
+      GUI_MsgBoxUpdate(title, msg);
+    }
+    if (m_input.keys & PAD_BUTTON_B)
+    {
+      GUI_MsgBoxUpdate(title, "Cancelling...");
+      wiiu_update_cancel();
+    }
+    usleep(50000);
+  }
+  GUI_MsgBoxHint(NULL);
+  if (st == 3)
+  {
+    GUI_WaitPrompt(title, "Download cancelled.");
+    return 0;
+  }
+  if (st != 2)
+  {
+    GUI_MsgBoxClose();
+    GUI_WaitPrompt("The download failed. Nothing was changed.", (char *)wiiu_update_error());
+    return 0;
+  }
+  GUI_MsgBoxClose();
+  return 1;
+}
+
+/* known: the check is already done (the notice of the main menu) */
+static void update_run(gui_menu *parent, int known)
+{
+  char tag[32], err[128], title[64], infos[96];
+  char *items[3] = {"Download and Install", "What's New", "Not Now"};
+  int r, quit = 0;
+
+  if (known)
+  {
+    snprintf(tag, sizeof(tag), "%s", wiiu_update_tag());
+    r = 1;
+  }
+  else
+  {
+    GUI_MsgBoxOpen("Check for Updates", "Checking GitHub...", 1);
+    r = wiiu_update_check(tag, sizeof(tag), err, sizeof(err));
+    GUI_MsgBoxClose();
+  }
+  if (r < 0)
+  {
+    GUI_WaitPrompt("Check for Updates", err);
+    return;
+  }
+  if (r == 0)
+  {
+    snprintf(infos, sizeof(infos), "Version %s is the latest.", WIIU_VERSION);
+    GUI_WaitPrompt("Up to date", infos);
+    return;
+  }
+
+  snprintf(title, sizeof(title), "Version %s is available", tag);
+  snprintf(infos, sizeof(infos), "You have %s", WIIU_VERSION);
+  while (!quit)
+  {
+    switch (GUI_OptionWindow(parent, title, infos, items, 3))
+    {
+      case 0:
+        if (update_download(tag))
+        {
+          snprintf(infos, sizeof(infos), "Restart with version %s now?", tag);
+          if (GUI_WaitConfirm("Update ready", infos))
+          {
+            /* the new file takes the app's place as it closes, and the
+               app starts again (wiiu_exit) */
+            wiiu_update_install_on_exit();
+            GUI_FadeOut();
+            shutdown();
+            SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
+          }
+          /* not now: the download is kept until the next one */
+        }
+        quit = 1;
+        break;
+      case 1:
+        update_notes(parent, tag);
+        break;
+      default:
+        quit = 1;
+        break;
+    }
+  }
+}
 #endif
 
 static void prefmenu ()
@@ -1343,6 +1618,10 @@ static void prefmenu ()
 #ifdef HW_WUP
       case PREF_COVERS:   /*** Download Covers ***/
         coverdl_run(m);
+        break;
+
+      case PREF_UPDATE:   /*** Check for Updates ***/
+        update_run(m, 0);
         break;
 
       case PREF_ALLFILES:   /*** Show All Files: every file in the ROM browser, or the game files of the system ***/
@@ -5198,6 +5477,26 @@ static void mainmenu_cb(void)
   }
 }
 
+#ifdef HW_WUP
+/* the draw callback of the main menu on the Wii U: the notice of a newer
+   version, then the Action Replay switch as before */
+static void mainmenu_wiiu_cb(void)
+{
+  /* a newer version found on GitHub (checked in the background when the
+     app started): X, in the right corner of the bottom row, opens it */
+  static char key[48];
+  const char *upd = wiiu_update_available();
+  if (upd && !menu_main.key_x)
+  {
+    snprintf(key, sizeof(key), "Update Available!");
+    menu_main.key_x = key;
+    menu_main.key_x_right = 1;   /* the logo is in the middle */
+  }
+  if (menu_main.buttons[6].state & BUTTON_VISIBLE)
+    mainmenu_cb();
+}
+#endif
+
 void mainmenu(void)
 {
   char filename[MAXPATHLEN];
@@ -5289,6 +5588,8 @@ void mainmenu(void)
   {
     int sel;
 #ifdef HW_WUP
+    /* the notice of a newer version (and the Action Replay switch) */
+    m->cb = mainmenu_wiiu_cb;
     /* the HOME Menu of the Wii U opens from the main menu only */
     wiiu_home_menu(1);
     sel = GUI_RunMenu(m);
@@ -5298,6 +5599,12 @@ void mainmenu(void)
 #endif
     switch (sel)
     {
+#ifdef HW_WUP
+      case GUI_KEY_X: /*** a newer version (wiiu/wiiu_update.c) ***/
+        update_run(m, 1);
+        break;
+#endif
+
       /*** Load Game Menu ***/
       case 0:
       {

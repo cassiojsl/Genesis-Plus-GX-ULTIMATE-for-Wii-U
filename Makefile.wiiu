@@ -67,6 +67,8 @@ CFLAGS		:=	-O3 -ffunction-sections -fomit-frame-pointer -Wall -Wno-strict-aliasi
 CXXFLAGS	:=	$(CFLAGS)
 ASFLAGS		:=	$(MACHDEP)
 LDFLAGS		=	-g $(MACHDEP) $(RPXSPECS) -Wl,-Map,$(notdir $*.map)
+# the scan buffers that SDL sets, kept to set them again (wiiu_video.c)
+LDFLAGS		+=	-Wl,--wrap=GX2SetTVBuffer,--wrap=GX2SetDRCBuffer
 
 # SDL2 + SDL2_ttf + SDL2_image from the devkitPro portlibs
 PKGCONF		:=	$(DEVKITPRO)/portlibs/wiiu/bin/powerpc-eabi-pkg-config

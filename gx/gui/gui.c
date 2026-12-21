@@ -156,6 +156,12 @@ static void draw_helpers(gui_menu *menu)
       hi = item->x - 6 - FONT_getWidth(item->comment, 16) - 16;
     total = 34 + FONT_getWidth((char *)menu->key_x, 16);
     kx = 320 - total / 2;
+    if (menu->key_x_right)
+    {
+      /* in the right corner, with the side of the screen (wide TV) */
+      kx = hi - total;
+      ANCHOR(1);
+    }
     if (kx + total > hi) kx = hi - total;
     if (kx < lo) kx = lo;
     if (!key_x_tex)
@@ -163,6 +169,7 @@ static void draw_helpers(gui_menu *menu)
     if (key_x_tex)
       gxDrawTexture(key_x_tex, kx, 422, 28, 28, 255);
     FONT_write((char *)menu->key_x, 16, kx + 34, 422 + (28 - 16) / 2 + 16, 640, (GXColor)WHITE);
+    ANCHOR(0);
   }
 #endif
 }
@@ -960,8 +967,10 @@ int GUI_FooterHit(gui_menu *menu, int x, int y)
   {
     int total = 34 + FONT_getWidth((char *)menu->key_x, 16);
     int kx = 320 - total / 2;
+    if (menu->key_x_right) kx = hi - total;
     if (kx + total > hi) kx = hi - total;
     if (kx < lo) kx = lo;
+    if (menu->key_x_right) kx += wiiu_anchor_dx(1);
     if ((x >= (kx - FOOT_PAD)) && (x <= (kx + total + FOOT_PAD)) && (y >= (422 - FOOT_PAD)) && (y <= (450 + FOOT_PAD)))
       return FOOT_X;
   }

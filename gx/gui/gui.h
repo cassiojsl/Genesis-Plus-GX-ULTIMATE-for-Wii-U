@@ -133,6 +133,7 @@ typedef struct
   gui_butn *arrows[2];        /* arrows buttons                     */
   void (*cb)(void);           /* specific draw callback */
   const char *key_x;          /* Wii U: text of an X key at the bottom, between the side comments (NULL: none) */
+  u8 key_x_right;             /* Wii U: the X key in the right corner of the bottom row (not in the middle) */
 } gui_menu;
 
 #ifdef HW_WUP

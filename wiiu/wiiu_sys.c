@@ -30,6 +30,7 @@
 #include "wiiu_ax.h"
 
 #include "wiiu_bridge.h"
+#include "wiiu_update.h"
 #include <mocha/mocha.h>
 #include <mocha/disc_interface.h>
 
@@ -544,7 +545,10 @@ void wiiu_exit(void)
 {
   wiiu_ax_stop();
   wiiu_usb_unmount();
-  SYSLaunchMenu();
+  /* a downloaded update takes the app's place now that nothing is open,
+     and the app starts again in the new version (wiiu_update.c) */
+  if (!wiiu_update_finish())
+    SYSLaunchMenu();
   for (;;)
   {
     SDL_Event ev;
