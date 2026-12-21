@@ -230,6 +230,7 @@ void cheevos_logout(void)
 #include "rc_consoles.h"
 #include "gui.h"
 #include "font.h"
+#include "rhash/md5.h"
 
 /* PicoDrive (picodrive/platform/libretro/libretro.c): the 68k RAM and the 32X
    SDRAM of a 32X game */
@@ -808,6 +809,48 @@ void cheevos_set_game_path(const char *path)
   snprintf(game_path, sizeof(game_path), "%s", path ? path : "");
 }
 
+#if defined(USE_LIBCHDR)
+/* Sega CD in a CHD file: MD5 of the first 512 bytes of sector 0 of track 1
+   (the 2048-byte data of the sector, after the 16-byte header of a raw one) */
+static int chd_hash(char hash[33])
+{
+  static const char hex[] = "0123456789abcdef";
+  md5_state_t md5;
+  md5_byte_t digest[16];
+  unsigned int offset = cdd.toc.tracks[0].offset;
+  int hunkbytes = cdd.chd.hunkbytes;
+  uint8 *hunk;
+  unsigned int pos;
+  int i;
+
+  if (hunkbytes <= 0)
+    return 0;
+  pos = (offset % hunkbytes) + ((cdd.sectorSize == 2048) ? 0 : 16);
+  if (pos + 512 > (unsigned int)hunkbytes)
+    return 0;
+  hunk = (uint8 *)malloc(hunkbytes);
+  if (!hunk)
+    return 0;
+  if (chd_read(cdd.chd.file, offset / hunkbytes, hunk) != CHDERR_NONE ||
+      memcmp(hunk + pos, "SEGADISCSYSTEM  ", 16))
+  {
+    free(hunk);
+    return 0;
+  }
+  md5_init(&md5);
+  md5_append(&md5, hunk + pos, 512);
+  md5_finish(&md5, digest);
+  free(hunk);
+  for (i = 0; i < 16; i++)
+  {
+    hash[i * 2] = hex[digest[i] >> 4];
+    hash[i * 2 + 1] = hex[digest[i] & 15];
+  }
+  hash[32] = 0;
+  return 1;
+}
+#endif
+
 void cheevos_game_start(void)
 {
   const uint8_t *data = NULL;
@@ -830,15 +873,23 @@ void cheevos_game_start(void)
   {
     /* the disc: its first track, read by rcheevos (cue, iso, bin) */
     console = RC_CONSOLE_SEGA_CD;
+#if defined(USE_LIBCHDR)
+    if (cdd.chd.file)
     {
-      const char *ext = strrchr(game_path, '.');
-      if (ext && !strcasecmp(ext, ".chd"))
+      /* CHD: rcheevos cannot read it, the hash is made here from the disc
+         as the emulator opened it (as rcheevos does for Sega CD: the first
+         512 bytes of sector 0 of the first track, volume and ROM headers) */
+      char hash[33];
+      if (!chd_hash(hash))
       {
-        notify("RetroAchievements", "CHD discs are not supported yet (use CUE/ISO)", NULL);
+        notify("RetroAchievements", "Could not read the CHD disc", NULL);
         console = 0;
         return;
       }
+      rc_client_begin_load_game(client, hash, game_loaded, NULL);
+      return;
     }
+#endif
   }
   else
   {
