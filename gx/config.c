@@ -202,14 +202,12 @@ static int config_load(void)
     if (size < (long)(offsetof(t_config, cheevos_token) + sizeof(config.cheevos_token)))
     {
       config.cheevos_enable = 0;
-      config.cheevos_hardcore = 0;
       config.cheevos_notify = 1;
       config.cheevos_unofficial = 0;
       memset(config.cheevos_user, 0, sizeof(config.cheevos_user));
       memset(config.cheevos_token, 0, sizeof(config.cheevos_token));
     }
     if (config.cheevos_enable > 1) config.cheevos_enable = 0;
-    if (config.cheevos_hardcore > 1) config.cheevos_hardcore = 0;
     if (config.cheevos_notify > 1) config.cheevos_notify = 1;
     if (config.cheevos_unofficial > 1) config.cheevos_unofficial = 0;
     config.cheevos_user[sizeof(config.cheevos_user) - 1] = 0;
@@ -395,7 +393,6 @@ void config_default(void)
 
   /* RetroAchievements: off and logged out */
   config.cheevos_enable     = 0;
-  config.cheevos_hardcore   = 0;
   config.cheevos_notify     = 1;
   config.cheevos_unofficial = 0;
   memset(config.cheevos_user, 0, sizeof(config.cheevos_user));

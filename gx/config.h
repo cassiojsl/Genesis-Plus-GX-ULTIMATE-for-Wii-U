@@ -173,7 +173,6 @@ typedef struct
   /* RetroAchievements (retroachievements.org): the password is never kept,
      only the token the server gives at login */
   uint8 cheevos_enable;        /* 1: achievements on when a game starts */
-  uint8 cheevos_hardcore;      /* 1: hardcore mode (no save states, cheats or slow motion) */
   uint8 cheevos_notify;        /* 1: on-screen notifications (unlocks, login, game found) */
   uint8 cheevos_unofficial;    /* 1: also the unofficial achievements of a game */
   char cheevos_user[CHEEVOS_USER_MAX];    /* user name, "" not logged in */
