@@ -1636,6 +1636,10 @@ static int bezel_file(char *path)
   path[0] = 0;
   if (!config.bezel[0])
     return 0;
+  /* Widescreen Hack: the wider picture goes past the hole of the bezel, so
+     a Mega Drive or Sega CD game has no bezel while it is on */
+  if (config.h40_extra_columns && (system_hw & SYSTEM_MD) && (system_hw != SYSTEM_PBC) && !pico32x_active)
+    return 0;
   if (!strcmp(config.bezel, BEZEL_DEFAULT))
   {
     strcpy(path, BEZEL_DEFAULT);
