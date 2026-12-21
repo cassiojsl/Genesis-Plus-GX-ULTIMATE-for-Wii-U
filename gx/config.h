@@ -47,6 +47,10 @@
 
 #define CONFIG_VERSION "GPGX 1.7.5 CF-01"
 
+/* RetroAchievements user name and login token sizes (with the final 0) */
+#define CHEEVOS_USER_MAX  64
+#define CHEEVOS_TOKEN_MAX 64
+
 /****************************************************************************
  * Config Option 
  *
@@ -166,7 +170,18 @@ typedef struct
   uint8 game_files_only;       /* Wii U, Show All Files OFF: the ROM browser shows only the game files of the system (gx/utils/romext.h); 0, every file */
   uint8 l_per_system;          /* Wii U, ROM Load Device SD + USB: 1, each system keeps its own place (l_place_sys) */
   uint8 l_place_sys[FILETYPE_MAX];  /* the place (TYPE_SD, TYPE_USB) of each system: MD, CD, MS, GG, SG, 32X */
+  /* RetroAchievements (retroachievements.org): the password is never kept,
+     only the token the server gives at login */
+  uint8 cheevos_enable;        /* 1: achievements on when a game starts */
+  uint8 cheevos_hardcore;      /* 1: hardcore mode (no save states, cheats or slow motion) */
+  uint8 cheevos_notify;        /* 1: on-screen notifications (unlocks, login, game found) */
+  uint8 cheevos_unofficial;    /* 1: also the unofficial achievements of a game */
+  char cheevos_user[CHEEVOS_USER_MAX];    /* user name, "" not logged in */
+  char cheevos_token[CHEEVOS_TOKEN_MAX];  /* login token, "" not logged in */
 } t_config;
+
+/* RetroAchievements: the user name and the token are short strings */
+#define CHEEVOS_LOGGED_IN() ((config.cheevos_user[0] != 0) && (config.cheevos_token[0] != 0))
 
 /* The last directory of a file type: the 32X one was added at the end of
    the settings, so older config.ini files can still be read */
