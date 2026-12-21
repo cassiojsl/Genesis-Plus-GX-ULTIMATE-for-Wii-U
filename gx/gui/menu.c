@@ -494,7 +494,7 @@ static gui_item items_video[] =
   {NULL,NULL,"NTSC Color Fringing: 0.0",    "Adjust artifacts caused by brightness changes",     56,132,276,48},
   {NULL,NULL,"Borders: OFF",                "Enable/Disable overscan emulation",                 56,132,276,48},
   {NULL,NULL,"GG screen: ORIGINAL",         "Enable/Disable Game Gear extended screen",          56,132,276,48},
-  {NULL,NULL,"Widescreen: OFF",             "Extra columns on each side of 40-cell games",       56,132,276,48},
+  {NULL,NULL,"Widescreen Hack: OFF",        "Extra columns on each side of 40-cell games",       56,132,276,48},
   {NULL,NULL,"Aspect: ORIGINAL (4:3)",      "Select display aspect ratio",                       56,132,276,48},
   {NULL,NULL,"Screen Position (+0,+0)",     "Adjust display position",                           56,132,276,48},
   {NULL,NULL,"Screen Scaling (+0,+0)",      "Adjust display scaling",                            56,132,276,48}
@@ -2576,9 +2576,9 @@ static void ntsc_adjust(gui_menu *m, char *title, float *value, float min, float
 static void widescreen_label(gui_item *item)
 {
   if (config.h40_extra_columns)
-    sprintf(item->text, "Widescreen: %d COLUMNS", config.h40_extra_columns);
+    sprintf(item->text, "Widescreen Hack: %d COLUMNS", config.h40_extra_columns);
   else
-    sprintf(item->text, "Widescreen: OFF");
+    sprintf(item->text, "Widescreen Hack: OFF");
 }
 
 static void videomenu ()
@@ -3098,7 +3098,7 @@ static void videomenu ()
       case VI_OFFSET+9: /*** widescreen (Genesis Plus GX Wide) ***/
       {
         s16 cols = config.h40_extra_columns;
-        GUI_OptionBox(m,0,"Widescreen (extra columns)",(void *)&cols,2,0,WIDE_COLUMNS_MAX,1);
+        GUI_OptionBox(m,0,"Widescreen Hack (extra columns)",(void *)&cols,2,0,WIDE_COLUMNS_MAX,1);
         config.h40_extra_columns = (u8)(cols & ~1);
         widescreen_label(&items[VI_OFFSET+ntsc_offset+4]);
         break;
