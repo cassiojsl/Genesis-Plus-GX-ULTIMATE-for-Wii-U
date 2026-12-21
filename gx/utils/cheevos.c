@@ -732,7 +732,7 @@ static void RC_CCONV game_loaded(int result, const char *error_message, rc_clien
   {
     rc_client_user_game_summary_t summary;
     rc_client_get_user_game_summary(c, &summary);
-    snprintf(text, sizeof(text), "%u of %u achievements unlocked (softcore)",
+    snprintf(text, sizeof(text), "%u of %u achievements unlocked",
              (unsigned)summary.num_unlocked_achievements, (unsigned)summary.num_core_achievements);
   }
   notify(g ? g->title : "RetroAchievements", text, g ? g->badge_url : NULL);
@@ -1012,7 +1012,7 @@ static void list_draw(int top, int sel, const char *head1, const char *head2)
   static gx_texture *bg, *banner;
   const GXColor yellow = {0xff, 0xd0, 0x40, 0xff}, white = {0xff, 0xff, 0xff, 0xff};
   const GXColor grey = {0xa0, 0xa0, 0xa8, 0xff}, dark = {0x10, 0x10, 0x18, 0xff};
-  const int bw = 46, bh = 62;
+  const int bw = 60, bh = 60;  /* the badge: the menu is drawn with the same scale across and down, so square */
   int i;
 
   if (!bg)
