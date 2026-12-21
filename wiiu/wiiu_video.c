@@ -1211,6 +1211,82 @@ void gxDrawTextureRepeat(gx_texture *texture, s32 x, s32 y, s32 w, s32 h, u8 alp
   UNLOCK();
 }
 
+/****************************************************************************
+ * Back from the config menu of Aroma (WiiUPluginLoaderBackend)
+ *
+ * That menu opens inside GX2SwapScanBuffers, so inside SDL_RenderPresent:
+ * the picture is shown again only once it is closed. It draws with OSScreen
+ * and, when it closes, puts back only part of the display set-up. In the
+ * menus of the app (swap interval 0: they keep their own pace) the picture
+ * then came out scrambled until HOME (while playing, swap interval 1, it
+ * did not). SDL has the same trouble when the app gets the foreground back
+ * and sets the swap interval 0 again then; here the scan buffers that SDL
+ * set (kept by the wrappers: -Wl,--wrap in Makefile.wiiu) and the swap
+ * interval are set again when showing a picture took that long.
+ ****************************************************************************/
+
+#include <gx2/display.h>
+#include <gx2/swap.h>
+#include <gx2/event.h>
+
+extern void __real_GX2SetTVBuffer(void *buffer, uint32_t size, GX2TVRenderMode mode,
+                                  GX2SurfaceFormat format, GX2BufferingMode buffering);
+extern void __real_GX2SetDRCBuffer(void *buffer, uint32_t size, GX2DrcRenderMode mode,
+                                   GX2SurfaceFormat format, GX2BufferingMode buffering);
+
+static struct
+{
+  int set;
+  void *buffer;
+  uint32_t size;
+  int mode, format, buffering;
+} scan_tv, scan_drc;
+
+void __wrap_GX2SetTVBuffer(void *buffer, uint32_t size, GX2TVRenderMode mode,
+                           GX2SurfaceFormat format, GX2BufferingMode buffering)
+{
+  scan_tv.set = 1;
+  scan_tv.buffer = buffer;
+  scan_tv.size = size;
+  scan_tv.mode = mode;
+  scan_tv.format = format;
+  scan_tv.buffering = buffering;
+  __real_GX2SetTVBuffer(buffer, size, mode, format, buffering);
+}
+
+void __wrap_GX2SetDRCBuffer(void *buffer, uint32_t size, GX2DrcRenderMode mode,
+                            GX2SurfaceFormat format, GX2BufferingMode buffering)
+{
+  scan_drc.set = 1;
+  scan_drc.buffer = buffer;
+  scan_drc.size = size;
+  scan_drc.mode = mode;
+  scan_drc.format = format;
+  scan_drc.buffering = buffering;
+  __real_GX2SetDRCBuffer(buffer, size, mode, format, buffering);
+}
+
+/* the picture is shown; when that took long (a menu was open in it), the
+   display is set up again for the next ones */
+static void present(void)
+{
+  uint64_t start = wiiu_time_us();
+
+  SDL_RenderPresent(renderer);
+  if ((wiiu_time_us() - start) > 250000)
+  {
+    GX2DrawDone();
+    if (scan_tv.set)
+      __real_GX2SetTVBuffer(scan_tv.buffer, scan_tv.size, (GX2TVRenderMode)scan_tv.mode,
+                            (GX2SurfaceFormat)scan_tv.format, (GX2BufferingMode)scan_tv.buffering);
+    if (scan_drc.set)
+      __real_GX2SetDRCBuffer(scan_drc.buffer, scan_drc.size, (GX2DrcRenderMode)scan_drc.mode,
+                             (GX2SurfaceFormat)scan_drc.format, (GX2BufferingMode)scan_drc.buffering);
+    /* as SDL does when it gets the foreground back */
+    GX2SetSwapInterval(GX2GetSwapInterval());
+  }
+}
+
 void gxClearScreen(GXColor color)
 {
   gxDrawRectangle(0, 0, vmode->fbWidth, vmode->efbHeight, 255, color);
@@ -1224,7 +1300,7 @@ void gxSetScreen(void)
   wiiu_asnd_idle();
   VIDEO_WaitVSync();
   LOCK();
-  SDL_RenderPresent(renderer);
+  present();
   UNLOCK();
   pump_events();
   gx_input_UpdateMenu();
@@ -2334,7 +2410,7 @@ void wiiu_video_present(void)
     }
 
     LOCK();
-    SDL_RenderPresent(renderer);
+    present();
     set_menu_view();
     UNLOCK();
   }
@@ -2379,7 +2455,7 @@ void gx_video_Init(void)
 
   gxClearScreen((GXColor)BLACK);
   LOCK();
-  SDL_RenderPresent(renderer);
+  present();
   UNLOCK();
 }
 
