@@ -82,6 +82,7 @@
 #define CONFIG_SIZE_BEFORE_PLACE ((offsetof(t_config, l_place) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_SCANLINES ((offsetof(t_config, scanlines) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_PERSYS ((offsetof(t_config, l_per_system) + 3) & ~3)
+#define CONFIG_SIZE_BEFORE_WIDE ((offsetof(t_config, h40_extra_columns) + 3) & ~3)
 
 t_config config;
 
@@ -100,7 +101,8 @@ static int config_load(void)
         (size != CONFIG_SIZE_BEFORE_BEZEL) && (size != CONFIG_SIZE_BEFORE_MUSIC) && (size != CONFIG_SIZE_BEFORE_32X) &&
         (size != CONFIG_SIZE_BEFORE_32X_SETTINGS) && (size != CONFIG_SIZE_BEFORE_32X_FRAMESKIP) &&
         (size != CONFIG_SIZE_BEFORE_Z80_AUTO_OC) && (size != CONFIG_SIZE_BEFORE_PLACE) &&
-        (size != CONFIG_SIZE_BEFORE_SCANLINES) && (size != CONFIG_SIZE_BEFORE_PERSYS))
+        (size != CONFIG_SIZE_BEFORE_SCANLINES) && (size != CONFIG_SIZE_BEFORE_PERSYS) &&
+        (size != CONFIG_SIZE_BEFORE_WIDE))
     {
       fclose(fp);
       return 0;
@@ -123,8 +125,11 @@ static int config_load(void)
     config.m68k_auto_overclock = 0;
     config.s68k_auto_overclock = 0;
     config.z80_auto_overclock = 0;
+    config.h40_extra_columns = 0;
     fread(&config, size, 1, fp);
     fclose(fp);
+    if ((config.h40_extra_columns > WIDE_COLUMNS_MAX) || (config.h40_extra_columns & 1))
+      config.h40_extra_columns = 0;
     if (size < (long)(offsetof(t_config, bezel) + sizeof(config.bezel)))
     {
       /* from before the bezels: the built-in one, as in a new config */
@@ -298,6 +303,7 @@ void config_default(void)
   config.scanlines = 0;
   config.game_files_only = 1;  /* Show All Files: OFF */
   config.l_per_system = 1;  /* only used with ROM Load Device = SD + USB */
+  config.h40_extra_columns = 0;  /* widescreen off */
   memset(config.l_place_sys, 0, sizeof(config.l_place_sys));
 
   /* video options */

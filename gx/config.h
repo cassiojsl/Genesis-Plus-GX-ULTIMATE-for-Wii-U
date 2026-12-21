@@ -166,7 +166,10 @@ typedef struct
   uint8 game_files_only;       /* Wii U, Show All Files OFF: the ROM browser shows only the game files of the system (gx/utils/romext.h); 0, every file */
   uint8 l_per_system;          /* Wii U, ROM Load Device SD + USB: 1, each system keeps its own place (l_place_sys) */
   uint8 l_place_sys[FILETYPE_MAX];  /* the place (TYPE_SD, TYPE_USB) of each system: MD, CD, MS, GG, SG, 32X */
+  uint8 h40_extra_columns;     /* widescreen (Genesis Plus GX Wide): extra 8-pixel columns of a 40-cell picture, 0 (off) to WIDE_COLUMNS_MAX, even */
 } t_config;
+
+#define WIDE_COLUMNS_MAX 24
 
 /* The last directory of a file type: the 32X one was added at the end of
    the settings, so older config.ini files can still be read */

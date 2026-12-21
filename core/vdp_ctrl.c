@@ -2100,8 +2100,8 @@ static void vdp_reg_w(unsigned int r, unsigned int d, unsigned int cycles)
           /* Update clipping */
           window_clip(reg[17], 1);
 
-          /* Update max sprite pixels per line*/
-          max_sprite_pixels = 320;
+          /* Update max sprite pixels per line (widescreen: the whole plane width) */
+          max_sprite_pixels = config.h40_extra_columns ? 1024 : 320;
 
           /* FIFO access slots timings */
           fifo_timing = (int *)fifo_timing_h40;

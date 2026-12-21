@@ -111,6 +111,9 @@
 
 #define SCREEN_W 1280
 #define SCREEN_H 720
+/* the widest game picture: 40 cells, the widescreen columns (WIDE_COLUMNS_MAX)
+   and the borders, after the NTSC filter (2 pixels out for each pixel in) */
+#define MAX_VWIDTH 1088
 
 /* the menu screen of the Wii */
 static GXRModeObj menu_mode;
@@ -1265,6 +1268,12 @@ static void aspect_ratio(int *xscale, int *yscale)
     /* the Wii U picture is always 16:9: ORIGINAL keeps the game at 4:3 */
     *xscale = (*xscale * 3) / 4;
 
+    /* widescreen (Genesis Plus GX Wide): the extra columns on each side of
+       a 40-cell picture make it wider, with the same pixel shape; 10 columns
+       fill about 16:9 */
+    if (vp.h40 && config.h40_extra_columns && !pico32x_active)
+      *xscale = (*xscale * (320 + config.h40_extra_columns * 8)) / 320;
+
     /* 32X: the picture has no border lines (224 or 240 lines), so it would
        leave black bands above and below; as on a TV and in RetroArch it fills
        the 4:3 (480 units), like the Mega Drive with its border */
@@ -1428,7 +1437,7 @@ static void screen_upload(void)
     return;
   }
   if (!screen_conv)
-    screen_conv = (u32 *)malloc(720 * 576 * sizeof(u32));
+    screen_conv = (u32 *)malloc(MAX_VWIDTH * 576 * sizeof(u32));
   if (!screen_conv) return;
 
   for (i = 0; i < n; i++)
@@ -2181,7 +2190,7 @@ void wiiu_video_capture(void)
       vwidth = (vwidth >> 2) << 2;
     }
 
-    if (vwidth > 720) vwidth = 720;
+    if (vwidth > MAX_VWIDTH) vwidth = MAX_VWIDTH;
     if (vheight > 576) vheight = 576;
     bitmap.viewport.changed &= ~1;
 
@@ -2372,7 +2381,7 @@ void gx_video_Init(void)
   /* the 640x480 menu screen of the Wii in the 16:9 picture */
   set_menu_view();
 
-  untiled = (u16 *)calloc(720 * 576, sizeof(u16));
+  untiled = (u16 *)calloc(MAX_VWIDTH * 576, sizeof(u16));
 
   IMG_Init(IMG_INIT_PNG);
   FONT_Init();
