@@ -32,6 +32,7 @@ A USB drive is only for games: the file browser starts at its root, and saves an
 - **Wii Remote** (pointer, with or without Nunchuk), **Classic Controller** and **Wii U Pro Controller**: as in the Wii version.
 - **HOME** opens the emulator menu while playing (as on the Wii). **HOME** again in the emulator menu opens the Wii U HOME Menu.
 - **Fast-forward** (on / off) while playing: press the **right stick (R3)** on the GamePad or a Wii U Pro Controller, or **− and +** together on a Wii Remote or Classic Controller. Press it again to go back to normal speed. (The Wii version uses − + HOME, which on the Wii U opens the HOME Menu.)
+- **Achievements** list while playing: press the **left stick (L3)** on the GamePad or a Wii U Pro Controller (with RetroAchievements on); L3, B or HOME closes it.
 - Keys can be set per player in Settings > Controls, as on the Wii.
 
 ## Covers
