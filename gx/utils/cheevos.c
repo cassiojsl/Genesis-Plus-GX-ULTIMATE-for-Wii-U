@@ -1148,7 +1148,8 @@ void cheevos_list_screen(void)
     }
     l3_was = l3;
 
-    if (p & PAD_BUTTON_B)
+    /* B or HOME (PAD_TRIGGER_Z in the menus) closes it */
+    if (p & (PAD_BUTTON_B | PAD_TRIGGER_Z))
       break;
     if (p & PAD_BUTTON_UP)
       sel = (sel > 0) ? sel - 1 : row_count - 1;
