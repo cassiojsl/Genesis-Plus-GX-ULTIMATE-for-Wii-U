@@ -15,8 +15,14 @@
 
 #include <stddef.h>
 
-/* the server of RetroAchievements */
+/* the server of RetroAchievements. A test build (-DCHEEVOS_TEST_HOST=
+   "http://127.0.0.1:8080") talks to a server of its own instead: never in a
+   release. */
+#ifdef CHEEVOS_TEST_HOST
+#define CHEEVOS_SERVER CHEEVOS_TEST_HOST "/dorequest.php"
+#else
 #define CHEEVOS_SERVER "https://retroachievements.org/dorequest.php"
+#endif
 
 /* longest password typed on the keyboard (with the final 0) */
 #define CHEEVOS_PASSWORD_MAX 256

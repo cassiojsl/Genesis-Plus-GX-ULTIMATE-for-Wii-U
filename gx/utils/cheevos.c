@@ -749,6 +749,11 @@ void cheevos_init(void)
   if (!client)
     return;
   rc_client_set_event_handler(client, event_handler);
+#ifdef CHEEVOS_TEST_HOST
+  /* test build: the test server (cheevos.h) */
+  rc_client_set_host(client, CHEEVOS_TEST_HOST);
+  rc_api_set_image_host(CHEEVOS_TEST_HOST);
+#endif
   rc_client_set_hardcore_enabled(client, 0); /* softcore only for now */
   rc_client_set_unofficial_enabled(client, config.cheevos_unofficial);
 
