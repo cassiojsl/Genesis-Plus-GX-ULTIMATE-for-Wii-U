@@ -52,6 +52,8 @@ const wiiu_drc_state *wiiu_drc(void);
    GamePad or a Pro Controller, - and + together on a Wii Remote or a
    Classic Controller (HOME is not used: it opens the Wii U HOME Menu) */
 int wiiu_fastforward_held(void);
+/* L3 of the GamePad or of a Pro Controller is pressed */
+int wiiu_l3_held(void);
 
 /* screen position (0..1) to the 640x480 menu screen of the Wii (wiiu_video.c) */
 void wiiu_menu_point(float fx, float fy, float *x, float *y);

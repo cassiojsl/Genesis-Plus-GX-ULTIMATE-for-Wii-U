@@ -70,6 +70,13 @@ void cheevos_frame(void);
 void cheevos_idle(void);
 /* over the game picture (wiiu_video.c, 640x480 coordinates) */
 void cheevos_draw(void);
+
+/* a game with achievements is loaded */
+int cheevos_has_list(void);
+/* set by L3 while playing: the list in place of the menu */
+extern int cheevos_list_requested;
+/* the screen with the achievements of the game (in the menus) */
+void cheevos_list_screen(void);
 #endif
 
 #endif /* _CHEEVOS_H_ */

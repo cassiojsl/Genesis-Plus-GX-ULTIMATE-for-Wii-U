@@ -343,6 +343,11 @@ static void run_emulation(void)
     
     /* show menu */
     ConfigRequested = 0;
+#ifdef HW_WUP
+    if (cheevos_list_requested)
+      cheevos_list_screen();
+    else
+#endif
     mainmenu();
 
     /* restart video & audio */

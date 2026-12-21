@@ -372,6 +372,10 @@ static int req_add(const char *url, const char *post, int note, unsigned note_se
 
 static void note_badge(int note, unsigned serial, const unsigned char *data, size_t len);
 
+/* the badges of the list of achievements: note LIST_NOTE + its row */
+#define LIST_NOTE 1000
+static void list_badge(int row, unsigned serial, const unsigned char *data, size_t len);
+
 /* the answers that came: to rcheevos (or to the notifications) */
 static void req_poll(void)
 {
@@ -399,6 +403,10 @@ static void req_poll(void)
       r->callback = NULL;
       r->state = CV_REQ_RUNNING; /* kept while the callback reads the answer */
       callback(&response, callback_data);
+    }
+    else if ((r->note >= LIST_NOTE) && (r->code == 200) && r->data)
+    {
+      list_badge(r->note - LIST_NOTE, r->note_serial, r->data, r->len);
     }
     else if ((r->note >= 0) && (r->code == 200) && r->data)
     {
@@ -915,10 +923,31 @@ void cheevos_reset(void)
     rc_client_reset(client);
 }
 
+int cheevos_list_requested;
+
+/* L3 (GamePad, Pro Controller) held a little, then released: the list */
+static void l3_check(void)
+{
+  static uint64_t down;
+  if (wiiu_l3_held())
+  {
+    if (!down)
+      down = wiiu_time_us();
+    return;
+  }
+  if (down && ((wiiu_time_us() - down) >= 300000) && cheevos_has_list())
+  {
+    cheevos_list_requested = 1;
+    ConfigRequested = 1;
+  }
+  down = 0;
+}
+
 void cheevos_frame(void)
 {
   if (!client)
     return;
+  l3_check();
   req_poll();
   if (console && rc_client_is_processing_required(client))
     rc_client_do_frame(client);
@@ -941,6 +970,204 @@ void cheevos_idle(void)
     last = now;
     rc_client_idle(client);
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * The achievements of the game: a list with their badges (L3 while playing,
+ * or "View Achievements" in the RetroAchievements page)
+ * ------------------------------------------------------------------------- */
+
+#define LIST_ROWS  5      /* rows on screen */
+#define LIST_Y     112
+#define LIST_H     62
+
+typedef struct
+{
+  const rc_client_achievement_t *a;
+  gx_texture *badge;
+  int asked;
+} list_row_t;
+
+static list_row_t *rows;
+static int row_count;
+static unsigned list_serial;
+
+int cheevos_has_list(void)
+{
+  return client && console && rc_client_is_game_loaded(client) && rc_client_has_achievements(client);
+}
+
+static void list_badge(int row, unsigned serial, const unsigned char *data, size_t len)
+{
+  (void)len;
+  if (!rows || (serial != list_serial) || (row < 0) || (row >= row_count) || rows[row].badge)
+    return;
+  rows[row].badge = gxTextureOpenPNG(data, NULL);
+}
+
+static void list_draw(int top, int sel, const char *head1, const char *head2)
+{
+  static gx_texture *bg, *banner;
+  const GXColor yellow = {0xff, 0xd0, 0x40, 0xff}, white = {0xff, 0xff, 0xff, 0xff};
+  const GXColor grey = {0xa0, 0xa0, 0xa8, 0xff}, dark = {0x10, 0x10, 0x18, 0xff};
+  const int bw = 36, bh = 48;
+  int i;
+
+  if (!bg)
+    bg = gxTextureOpenPNG(Bg_layer_png, 0);
+  if (!banner)
+    banner = gxTextureOpenPNG(Banner_top_png, 0);
+  gxClearScreen((GXColor){0x20, 0x20, 0x28, 0xff});
+  if (bg)
+    gxDrawTextureRepeat(bg, 0, 0, 640, 480, 255);
+  if (banner)
+    gxDrawTexture(banner, 0, 0, 640, 108, 255);
+  FONT_write((char *)head1, 22, 10, 50, 620, white);
+  FONT_write((char *)head2, 16, 12, 84, 616, yellow);
+
+  for (i = 0; i < LIST_ROWS; i++)
+  {
+    int n = top + i;
+    int y = LIST_Y + i * LIST_H;
+    list_row_t *r;
+    int tx = 24 + bw + 12;
+    int unlocked;
+    char pts[16];
+    if (n >= row_count)
+      break;
+    r = &rows[n];
+    unlocked = r->a->unlocked != RC_CLIENT_ACHIEVEMENT_UNLOCKED_NONE;
+
+    /* the badge: unlocked in colour, locked in grey (both from the server) */
+    if (!r->asked)
+    {
+      const char *url = unlocked ? r->a->badge_url : r->a->badge_locked_url;
+      r->asked = 1;
+      if (url && url[0])
+        req_add(url, NULL, LIST_NOTE + n, list_serial, NULL, NULL);
+    }
+
+    gxDrawRectangle(16, y, 608, LIST_H - 6, (n == sel) ? 235 : 170, dark);
+    if (n == sel)
+      gxDrawRectangle(16, y, 4, LIST_H - 6, 255, yellow);
+    if (r->badge)
+      gxDrawTexture(r->badge, 26, y + (LIST_H - 6 - bh) / 2, bw, bh, unlocked ? 255 : 160);
+    else
+      gxDrawRectangle(26, y + (LIST_H - 6 - bh) / 2, bw, bh, 120, (GXColor){0x50, 0x50, 0x58, 0xff});
+
+    snprintf(pts, sizeof(pts), "%u pts", (unsigned)r->a->points);
+    FONT_alignRight(pts, 14, 612, y + 22, unlocked ? yellow : grey);
+    FONT_write((char *)r->a->title, 17, tx, y + 22, 520 - tx, unlocked ? yellow : white);
+    FONT_write((char *)r->a->description, 14, tx, y + 44, 612 - tx - 4, grey);
+
+    /* progress (as "35/100") with a bar, for the locked ones that count */
+    if (!unlocked && r->a->measured_progress[0])
+    {
+      int bx = 520, bwid = 92, by = y + 36;
+      int fill = (int)(bwid * r->a->measured_percent / 100.0f);
+      if (fill < 0) fill = 0;
+      if (fill > bwid) fill = bwid;
+      gxDrawRectangle(bx, by, bwid, 6, 200, (GXColor){0x40, 0x40, 0x48, 0xff});
+      gxDrawRectangle(bx, by, fill, 6, 255, yellow);
+      FONT_alignRight((char *)r->a->measured_progress, 12, 612, by + 18, grey);
+    }
+  }
+
+  if (top > 0)
+    FONT_writeCenter("^", 18, 300, 340, LIST_Y - 4, white);
+  if (top + LIST_ROWS < row_count)
+    FONT_writeCenter("v", 18, 300, 340, LIST_Y + LIST_ROWS * LIST_H + 8, white);
+  FONT_write("B / L3: Back", 14, 16, 470, 300, grey);
+  gxSetScreen();
+}
+
+void cheevos_list_screen(void)
+{
+  rc_client_achievement_list_t *list;
+  rc_client_user_game_summary_t sum;
+  const rc_client_game_t *g;
+  char head1[96], head2[96];
+  int i, j, sel = 0, top = 0, l3_was = 1;
+
+  cheevos_list_requested = 0;
+  if (!cheevos_has_list())
+    return;
+
+  list = rc_client_create_achievement_list(client,
+           config.cheevos_unofficial ? RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE_AND_UNOFFICIAL
+                                     : RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE,
+           RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_PROGRESS);
+  if (!list)
+    return;
+
+  /* the buckets in order (recently unlocked, almost there, locked, ...) in one list */
+  row_count = 0;
+  for (i = 0; i < (int)list->num_buckets; i++)
+    row_count += list->buckets[i].num_achievements;
+  rows = (list_row_t *)calloc(row_count ? row_count : 1, sizeof(list_row_t));
+  if (!rows)
+  {
+    rc_client_destroy_achievement_list(list);
+    return;
+  }
+  row_count = 0;
+  for (i = 0; i < (int)list->num_buckets; i++)
+    for (j = 0; j < (int)list->buckets[i].num_achievements; j++)
+      rows[row_count++].a = list->buckets[i].achievements[j];
+  list_serial++;
+
+  g = rc_client_get_game_info(client);
+  rc_client_get_user_game_summary(client, &sum);
+  snprintf(head1, sizeof(head1), "%.80s", (g && g->title) ? g->title : "Achievements");
+  snprintf(head2, sizeof(head2), "%u of %u achievements  -  %u of %u points (softcore)",
+           (unsigned)sum.num_unlocked_achievements, (unsigned)sum.num_core_achievements,
+           (unsigned)sum.points_unlocked, (unsigned)sum.points_core);
+
+  while (1)
+  {
+    u16 p;
+    int l3;
+
+    list_draw(top, sel, head1, head2);
+    p = m_input.keys;
+
+    /* L3 again (once released since the screen opened) closes it */
+    l3 = wiiu_l3_held();
+    if (l3 && !l3_was)
+    {
+      while (wiiu_l3_held())
+        gxSetScreen();
+      break;
+    }
+    l3_was = l3;
+
+    if (p & PAD_BUTTON_B)
+      break;
+    if (p & PAD_BUTTON_UP)
+      sel = (sel > 0) ? sel - 1 : row_count - 1;
+    else if (p & PAD_BUTTON_DOWN)
+      sel = (sel < row_count - 1) ? sel + 1 : 0;
+    else if (p & PAD_BUTTON_LEFT)
+      sel = (sel > LIST_ROWS) ? sel - LIST_ROWS : 0;
+    else if (p & PAD_BUTTON_RIGHT)
+      sel = (sel + LIST_ROWS < row_count) ? sel + LIST_ROWS : row_count - 1;
+    if (sel < 0)
+      sel = 0;
+    if (sel < top)
+      top = sel;
+    if (sel >= top + LIST_ROWS)
+      top = sel - LIST_ROWS + 1;
+  }
+
+  /* the badges asked and not yet come are dropped by the serial */
+  list_serial++;
+  for (i = 0; i < row_count; i++)
+    if (rows[i].badge)
+      gxTextureClose(&rows[i].badge);
+  free(rows);
+  rows = NULL;
+  row_count = 0;
+  rc_client_destroy_achievement_list(list);
 }
 
 #endif /* HW_WUP */

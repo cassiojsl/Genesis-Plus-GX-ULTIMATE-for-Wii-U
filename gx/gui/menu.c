@@ -539,7 +539,8 @@ static gui_item items_cheevos[] =
   {NULL,NULL,"Achievements: OFF",       "Unlock the achievements of the games (softcore)", 56,132,276,48},
   {NULL,NULL,"Account: NOT LOGGED IN",  "Log in with the keyboard of the Wii U",           56,132,276,48},
   {NULL,NULL,"Notifications: ON",       "Show unlocks and messages over the game",         56,132,276,48},
-  {NULL,NULL,"Unofficial: OFF",         "Also the achievements not yet approved",          56,132,276,48}
+  {NULL,NULL,"Unofficial: OFF",         "Also the achievements not yet approved",          56,132,276,48},
+  {NULL,NULL,"View Achievements",       "The achievements of this game (L3 while playing)", 56,132,276,48}
 };
 #endif
 
@@ -794,7 +795,7 @@ static gui_menu menu_cheevos =
 {
   "RetroAchievements",
   0,0,
-  4,4,6,0,
+  5,4,6,0,
   items_cheevos,
   buttons_list,
   bg_list,
@@ -997,6 +998,17 @@ static void cheevosmenu(void)
 
       case 3:
         config.cheevos_unofficial ^= 1;
+        break;
+
+      case 4:
+        if (!cheevos_has_list())
+          GUI_WaitPrompt("RetroAchievements", "Load a game with achievements first");
+        else
+        {
+          GUI_DeleteMenu(m);
+          cheevos_list_screen();
+          GUI_InitMenu(m);
+        }
         break;
 
       case -1:

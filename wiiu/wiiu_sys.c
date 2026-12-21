@@ -128,6 +128,7 @@ static uint32_t core_buttons(uint32_t h)
 
 static int wpad_home;
 static int pro_r3[4]; /* the right stick of a Pro Controller is pressed */
+static int pro_l3[4]; /* the left stick of a Pro Controller is pressed */
 
 void wiiu_wpad_scan(void)
 {
@@ -154,6 +155,7 @@ void wiiu_wpad_scan(void)
 
     w->connected = 1;
     pro_r3[chan] = 0;
+    pro_l3[chan] = 0;
     w->lx = w->ly = w->rx = w->ry = 0;
     w->ir_valid = 0;
 
@@ -185,6 +187,7 @@ void wiiu_wpad_scan(void)
         w->ext = WIIU_EXT_PRO;
         w->held = (s.pro.hold & 0xffff) << 16;
         pro_r3[chan] = (s.pro.hold & WPAD_PRO_BUTTON_STICK_R) ? 1 : 0;
+        pro_l3[chan] = (s.pro.hold & WPAD_PRO_BUTTON_STICK_L) ? 1 : 0;
         w->lx = s.pro.leftStick.x;
         w->ly = s.pro.leftStick.y;
         w->rx = s.pro.rightStick.x;
@@ -211,6 +214,17 @@ void wiiu_wpad_scan(void)
       w->ir_y = (s.pos.y + 1.0f) * 0.5f;
     }
   }
+}
+
+int wiiu_l3_held(void)
+{
+  int chan;
+  if (drc.connected && (drc.extra & 0x80)) /* WIIDRC_EXTRA_BUTTON_L3 */
+    return 1;
+  for (chan = 0; chan < 4; chan++)
+    if (wpad[chan].connected && (wpad[chan].ext == WIIU_EXT_PRO) && pro_l3[chan])
+      return 1;
+  return 0;
 }
 
 int wiiu_fastforward_held(void)
