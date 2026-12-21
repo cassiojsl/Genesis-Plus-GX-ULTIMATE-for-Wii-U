@@ -145,7 +145,7 @@ static void init_machine(void)
 
   /* allocate global work bitmap */
   memset(&bitmap, 0, sizeof (bitmap));
-  bitmap.width = MD_NTSC_OUT_WIDTH(320 + 2 * 14);
+  bitmap.width = MD_NTSC_OUT_WIDTH(320 + WIDE_COLUMNS_MAX * 8 + 2 * 14);
   bitmap.height = 576;
   bitmap.pitch = bitmap.width * 2;
   bitmap.data = memalign(32, bitmap.pitch * bitmap.height);

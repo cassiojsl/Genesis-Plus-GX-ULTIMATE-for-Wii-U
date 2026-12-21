@@ -177,10 +177,14 @@ typedef struct
   uint8 cheevos_unofficial;    /* 1: also the unofficial achievements of a game */
   char cheevos_user[CHEEVOS_USER_MAX];    /* user name, "" not logged in */
   char cheevos_token[CHEEVOS_TOKEN_MAX];  /* login token, "" not logged in */
+  uint8 h40_extra_columns;     /* widescreen (Genesis Plus GX Wide): extra 8-pixel columns of a 40-cell picture, 0 (off) to WIDE_COLUMNS_MAX, even */
+  uint8 h40_extra_columns_alpha;  /* how visible the extra columns are, 10 to 100 % (by 10) */
 } t_config;
 
 /* RetroAchievements: the user name and the token are short strings */
 #define CHEEVOS_LOGGED_IN() ((config.cheevos_user[0] != 0) && (config.cheevos_token[0] != 0))
+
+#define WIDE_COLUMNS_MAX 24
 
 /* The last directory of a file type: the 32X one was added at the end of
    the settings, so older config.ini files can still be read */

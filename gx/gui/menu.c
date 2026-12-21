@@ -501,6 +501,7 @@ static gui_item items_video[] =
   {NULL,NULL,"NTSC Color Fringing: 0.0",    "Adjust artifacts caused by brightness changes",     56,132,276,48},
   {NULL,NULL,"Borders: OFF",                "Enable/Disable overscan emulation",                 56,132,276,48},
   {NULL,NULL,"GG screen: ORIGINAL",         "Enable/Disable Game Gear extended screen",          56,132,276,48},
+  {NULL,NULL,"Widescreen Hack: OFF",        "Extra columns to draw in H40 for widescreen (MD/CD)",       56,132,276,48},
   {NULL,NULL,"Aspect: ORIGINAL (4:3)",      "Select display aspect ratio",                       56,132,276,48},
   {NULL,NULL,"Screen Position (+0,+0)",     "Adjust display position",                           56,132,276,48},
   {NULL,NULL,"Screen Scaling (+0,+0)",      "Adjust display scaling",                            56,132,276,48}
@@ -3033,6 +3034,26 @@ static void ntsc_adjust(gui_menu *m, char *title, float *value, float min, float
 }
 #endif
 
+/* Widescreen (Genesis Plus GX Wide): the extra columns drawn on each side
+   of the 40-cell picture (core/vdp_render.c); 10 fills a 16:9 screen */
+static void widescreen_label(gui_item *item)
+{
+  if (config.h40_extra_columns)
+    sprintf(item->text, "Widescreen Hack: %d COLUMNS", config.h40_extra_columns);
+  else
+    sprintf(item->text, "Widescreen Hack: OFF");
+}
+
+/* the Extra Columns Alpha row of the Widescreen Hack (shown only when it is on) */
+static gui_item item_wide_alpha =
+  {NULL,NULL,"Extra Columns Alpha: 100%",   "Translucency of the extra columns",                 56,132,276,48};
+static gui_item video_view[sizeof(items_video) / sizeof(items_video[0]) + 1];
+
+/* the rows of Video Settings under the NTSC Filter: Borders, GG Screen,
+   Widescreen Hack, Aspect, Screen Position and Screen Scaling (shown only
+   with the ORIGINAL aspect) */
+#define VIDEO_ROWS_AFTER_NTSC 6
+
 static void videomenu ()
 {
   u16 state[2];
@@ -3129,9 +3150,10 @@ static void videomenu ()
 
   strcpy(items[VI_OFFSET+2+ntsc_offset].comment, "Enable/Disable overscan emulation");
   strcpy(items[VI_OFFSET+3+ntsc_offset].comment, "Enable/Disable Game Gear extended screen");
-  strcpy(items[VI_OFFSET+4+ntsc_offset].comment, "Select display aspect ratio");
-  strcpy(items[VI_OFFSET+5+ntsc_offset].comment, "Adjust display position");
-  strcpy(items[VI_OFFSET+6+ntsc_offset].comment, "Adjust display scaling");
+  strcpy(items[VI_OFFSET+4+ntsc_offset].comment, "Extra columns to draw in H40 for widescreen (MD/CD)");
+  strcpy(items[VI_OFFSET+5+ntsc_offset].comment, "Select display aspect ratio");
+  strcpy(items[VI_OFFSET+6+ntsc_offset].comment, "Adjust display position");
+  strcpy(items[VI_OFFSET+7+ntsc_offset].comment, "Adjust display scaling");
 
   if (config.overscan == 3)
     sprintf (items[VI_OFFSET+2+ntsc_offset].text, "Borders: FULL");
@@ -3143,36 +3165,67 @@ static void videomenu ()
     sprintf (items[VI_OFFSET+2+ntsc_offset].text, "Borders: NONE");
 
   sprintf(items[VI_OFFSET+3+ntsc_offset].text, "GG Screen: %s", config.gg_extra ? "EXTENDED":"ORIGINAL");
+  widescreen_label(&items[VI_OFFSET+4+ntsc_offset]);
 
   if (config.aspect == 1)
-    sprintf (items[VI_OFFSET+4+ntsc_offset].text,"Aspect: ORIGINAL (4:3)");
+    sprintf (items[VI_OFFSET+5+ntsc_offset].text,"Aspect: ORIGINAL (4:3)");
   else if (config.aspect == 2)
 #ifdef HW_WUP
-    sprintf (items[VI_OFFSET+4+ntsc_offset].text, "Aspect: PIXEL PERFECT");
+    sprintf (items[VI_OFFSET+5+ntsc_offset].text, "Aspect: PIXEL PERFECT");
 #else
-    sprintf (items[VI_OFFSET+4+ntsc_offset].text, "Aspect: ORIGINAL (16:9)");
+    sprintf (items[VI_OFFSET+5+ntsc_offset].text, "Aspect: ORIGINAL (16:9)");
 #endif
   else
   {
-    sprintf (items[VI_OFFSET+4+ntsc_offset].text, "Aspect: SCALED");
+    sprintf (items[VI_OFFSET+5+ntsc_offset].text, "Aspect: SCALED");
   }
 
-  sprintf (items[VI_OFFSET+5+ntsc_offset].text, "Screen Position: (%s%02d,%s%02d)",
+  sprintf (items[VI_OFFSET+6+ntsc_offset].text, "Screen Position: (%s%02d,%s%02d)",
     (config.xshift < 0) ? "":"+", config.xshift,
     (config.yshift < 0) ? "":"+", config.yshift);
 
-  sprintf (items[VI_OFFSET+6+ntsc_offset].text, "Screen Scaling: (%s%02d,%s%02d)",
+  sprintf (items[VI_OFFSET+7+ntsc_offset].text, "Screen Scaling: (%s%02d,%s%02d)",
     (config.xscale < 0) ? "":"+", config.xscale,
     (config.yscale < 0) ? "":"+", config.yscale);
 
-  m->max_items  = VI_OFFSET + 6 + ntsc_offset + (config.aspect == 0);
+  m->max_items  = VI_OFFSET + 7 + ntsc_offset + (config.aspect == 0);
 
   GUI_InitMenu(m);
   GUI_SlideMenuTitle(m,strlen("Video "));
 
   while (quit == 0)
   {
+    /* with the Widescreen Hack on, the menu shows a copy of the rows with
+       Extra Columns Alpha under it; the rows keep their own numbers */
+    int rows = m->max_items;
+    int alpha_row = -1;
+    if (config.h40_extra_columns)
+    {
+      alpha_row = VI_OFFSET + 5 + ntsc_offset;
+      memcpy(video_view, items, alpha_row * sizeof(gui_item));
+      video_view[alpha_row] = item_wide_alpha;
+      memcpy(&video_view[alpha_row + 1], &items[alpha_row], (rows - alpha_row) * sizeof(gui_item));
+      sprintf(video_view[alpha_row].text, "Extra Columns Alpha: %d%%", config.h40_extra_columns_alpha);
+      m->items = video_view;
+      m->max_items = rows + 1;
+    }
+
     ret = GUI_RunMenu(m);
+
+    m->items = items;
+    m->max_items = rows;
+    if (alpha_row >= 0)
+    {
+      if (ret == alpha_row)
+      {
+        s16 alpha = config.h40_extra_columns_alpha;
+        GUI_OptionBox(m,0,"Extra columns alpha %",(void *)&alpha,10,10,100,1);
+        config.h40_extra_columns_alpha = (u8)alpha;
+        continue;
+      }
+      if (ret > alpha_row)
+        ret--;
+    }
 
     if (ret > (VI_OFFSET + 1))
     {
@@ -3436,16 +3489,16 @@ static void videomenu ()
         if ((was != 4) && (config.ntsc == 4))
         {
           /* MANUAL: the five adjustments are shown after the filter */
-          strcpy(items[VI_OFFSET+5+2].text, items[VI_OFFSET+2].text);
-          strcpy(items[VI_OFFSET+5+3].text, items[VI_OFFSET+3].text);
-          strcpy(items[VI_OFFSET+5+4].text, items[VI_OFFSET+4].text);
-          strcpy(items[VI_OFFSET+5+5].text, items[VI_OFFSET+5].text);
-          strcpy(items[VI_OFFSET+5+6].text, items[VI_OFFSET+6].text);
-          strcpy(items[VI_OFFSET+5+2].comment, items[VI_OFFSET+2].comment);
-          strcpy(items[VI_OFFSET+5+3].comment, items[VI_OFFSET+3].comment);
-          strcpy(items[VI_OFFSET+5+4].comment, items[VI_OFFSET+4].comment);
-          strcpy(items[VI_OFFSET+5+5].comment, items[VI_OFFSET+5].comment);
-          strcpy(items[VI_OFFSET+5+6].comment, items[VI_OFFSET+6].comment);
+          /* the rows under it (Borders to Screen Scaling, VIDEO_ROWS_AFTER_NTSC)
+             move down by five, the last one first (they overlap) */
+          {
+            int r;
+            for (r = VIDEO_ROWS_AFTER_NTSC + 1; r >= 2; r--)
+            {
+              strcpy(items[VI_OFFSET+5+r].text, items[VI_OFFSET+r].text);
+              strcpy(items[VI_OFFSET+5+r].comment, items[VI_OFFSET+r].comment);
+            }
+          }
           sprintf(items[VI_OFFSET+2].text, "NTSC Sharpness: %1.1f", config.ntsc_sharpness);
           sprintf(items[VI_OFFSET+3].text, "NTSC Resolution: %1.1f", config.ntsc_resolution);
           sprintf(items[VI_OFFSET+4].text, "NTSC Artifacts: %1.1f", config.ntsc_artifacts);
@@ -3457,23 +3510,21 @@ static void videomenu ()
           strcpy(items[VI_OFFSET+5].comment, "Adjust color resolution reduction");
           strcpy(items[VI_OFFSET+6].comment, "Adjust artifacts caused by brightness changes");
           ntsc_offset = 5;
-          m->max_items  = VI_OFFSET + 11 + (config.aspect == 0);
+          m->max_items  = VI_OFFSET + 6 + VIDEO_ROWS_AFTER_NTSC + (config.aspect == 0);
         }
         else if ((was == 4) && (config.ntsc != 4))
         {
           /* the lines of the other settings come back */
-          strcpy(items[VI_OFFSET+2].text, items[VI_OFFSET+5+2].text);
-          strcpy(items[VI_OFFSET+3].text, items[VI_OFFSET+5+3].text);
-          strcpy(items[VI_OFFSET+4].text, items[VI_OFFSET+5+4].text);
-          strcpy(items[VI_OFFSET+5].text, items[VI_OFFSET+5+5].text);
-          strcpy(items[VI_OFFSET+6].text, items[VI_OFFSET+5+6].text);
-          strcpy(items[VI_OFFSET+2].comment, items[VI_OFFSET+5+2].comment);
-          strcpy(items[VI_OFFSET+3].comment, items[VI_OFFSET+5+3].comment);
-          strcpy(items[VI_OFFSET+4].comment, items[VI_OFFSET+5+4].comment);
-          strcpy(items[VI_OFFSET+5].comment, items[VI_OFFSET+5+5].comment);
-          strcpy(items[VI_OFFSET+6].comment, items[VI_OFFSET+5+6].comment);
+          {
+            int r;
+            for (r = 2; r <= VIDEO_ROWS_AFTER_NTSC + 1; r++)
+            {
+              strcpy(items[VI_OFFSET+r].text, items[VI_OFFSET+5+r].text);
+              strcpy(items[VI_OFFSET+r].comment, items[VI_OFFSET+5+r].comment);
+            }
+          }
           ntsc_offset = 0;
-          m->max_items  = VI_OFFSET + 6 + (config.aspect == 0);
+          m->max_items  = VI_OFFSET + 1 + VIDEO_ROWS_AFTER_NTSC + (config.aspect == 0);
         }
 
         if (config.ntsc == 1)
@@ -3545,24 +3596,33 @@ static void videomenu ()
         break;
       }
 
-      case VI_OFFSET+9: /*** aspect ratio ***/
+      case VI_OFFSET+9: /*** widescreen (Genesis Plus GX Wide) ***/
+      {
+        s16 cols = config.h40_extra_columns;
+        GUI_OptionBox(m,0,"Widescreen Hack (extra columns)",(void *)&cols,2,0,WIDE_COLUMNS_MAX,1);
+        config.h40_extra_columns = (u8)(cols & ~1);
+        widescreen_label(&items[VI_OFFSET+ntsc_offset+4]);
+        break;
+      }
+
+      case VI_OFFSET+10: /*** aspect ratio ***/
       {
         config.aspect = (config.aspect + 1) % 3;
         if (config.aspect == 1)
-          sprintf (items[VI_OFFSET+ntsc_offset+4].text,"Aspect: ORIGINAL (4:3)");
+          sprintf (items[VI_OFFSET+ntsc_offset+5].text,"Aspect: ORIGINAL (4:3)");
         else if (config.aspect == 2)
 #ifdef HW_WUP
-          sprintf (items[VI_OFFSET+ntsc_offset+4].text, "Aspect: PIXEL PERFECT");
+          sprintf (items[VI_OFFSET+ntsc_offset+5].text, "Aspect: PIXEL PERFECT");
 #else
-          sprintf (items[VI_OFFSET+ntsc_offset+4].text, "Aspect: ORIGINAL (16:9)");
+          sprintf (items[VI_OFFSET+ntsc_offset+5].text, "Aspect: ORIGINAL (16:9)");
 #endif
         else
-          sprintf (items[VI_OFFSET+ntsc_offset+4].text, "Aspect: SCALED");
+          sprintf (items[VI_OFFSET+ntsc_offset+5].text, "Aspect: SCALED");
 
         if (config.aspect)
         {
           /* disable items */
-          m->max_items  = VI_OFFSET + ntsc_offset + 6;
+          m->max_items  = VI_OFFSET + ntsc_offset + 7;
 
           /* reset menu selection */
           if (m->selected < 2)
@@ -3574,12 +3634,12 @@ static void videomenu ()
         else
         {
           /* enable items */
-          m->max_items  = VI_OFFSET + ntsc_offset + 7;
+          m->max_items  = VI_OFFSET + ntsc_offset + 8;
         }
         break;
       }
 
-      case VI_OFFSET+10: /*** screen position ***/
+      case VI_OFFSET+11: /*** screen position ***/
       {
         if (system_hw) 
         {
@@ -3598,7 +3658,7 @@ static void videomenu ()
           m->arrows[1]->state = state[1];
           m->screenshot = 0;
           strcpy(m->title,"Video Settings");
-          sprintf (items[VI_OFFSET+ntsc_offset+5].text, "Screen Position: (%s%02d,%s%02d)",
+          sprintf (items[VI_OFFSET+ntsc_offset+6].text, "Screen Position: (%s%02d,%s%02d)",
                                             (config.xshift < 0) ? "":"+", config.xshift,
                                             (config.yshift < 0) ? "":"+", config.yshift);
         }
@@ -3609,7 +3669,7 @@ static void videomenu ()
         break;
       }
 
-      case VI_OFFSET+11: /*** screen scaling ***/
+      case VI_OFFSET+12: /*** screen scaling ***/
       {
         if (system_hw) 
         {
@@ -3628,7 +3688,7 @@ static void videomenu ()
           m->arrows[1]->state = state[1];
           m->screenshot = 0;
           strcpy(m->title,"Video Settings");
-          sprintf (items[VI_OFFSET+ntsc_offset+6].text, "Screen Scaling: (%s%02d,%s%02d)",
+          sprintf (items[VI_OFFSET+ntsc_offset+7].text, "Screen Scaling: (%s%02d,%s%02d)",
                                             (config.xscale < 0) ? "":"+", config.xscale,
                                             (config.yscale < 0) ? "":"+", config.yscale);
         }
