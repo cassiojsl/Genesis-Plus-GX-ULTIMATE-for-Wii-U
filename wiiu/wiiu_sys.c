@@ -149,6 +149,9 @@ void wiiu_wpad_scan(void)
       continue;
     }
 
+    /* the software keyboard (wiiu_keyboard) reads the controllers from here */
+    SDL_WiiUSetSWKBDKPAD(chan, &s);
+
     w->connected = 1;
     pro_r3[chan] = 0;
     w->lx = w->ly = w->rx = w->ry = 0;
@@ -250,6 +253,15 @@ void wiiu_drc_scan(void)
       return;
     memset(&drc, 0, sizeof(drc));
     return;
+  }
+
+  /* the software keyboard (wiiu_keyboard) reads the GamePad from here, with
+     the touch point calibrated */
+  {
+    VPADStatus k = s;
+    if (k.tpNormal.touched && (k.tpNormal.validity == VPAD_VALID))
+      VPADGetTPCalibratedPoint(VPAD_CHAN_0, &k.tpNormal, &s.tpNormal);
+    SDL_WiiUSetSWKBDVPAD(&k);
   }
 
   drc.connected = 1;

@@ -74,6 +74,19 @@ int wiiu_net_init(void);
 void wiiu_net_exit(void);
 int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max);
 const char *wiiu_net_error(void); /* why the last wiiu_net_get failed */
+/* a POST of post (url-encoded form fields) with the user agent ua: the HTTP
+   status, with the answer in *data whatever the status (malloc'd, ending
+   with a 0), or -1 without network */
+int wiiu_net_post(const char *url, const char *post, const char *ua,
+                  unsigned char **data, size_t *len, size_t max);
+
+/* the software keyboard of the Wii U (wiiu_video.c), on the GamePad and the
+   TV: 1 with the text typed in out (UTF-8, at most size - 1 bytes), 0 when
+   cancelled. hint is shown in the empty field, initial is the text at the
+   start (NULL for none), password hides the text. redraw draws the menu
+   behind the keyboard at every frame (NULL: a black screen) */
+int wiiu_keyboard(const char *hint, const char *initial, int password, char *out, int size,
+                  void (*redraw)(void));
 /* a function (1: stop) asked during the transfers; NULL for none */
 void wiiu_net_set_cancel(int (*cancel)(void));
 void wiiu_usb_unmount(void);
