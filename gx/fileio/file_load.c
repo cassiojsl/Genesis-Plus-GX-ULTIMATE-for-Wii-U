@@ -44,6 +44,9 @@
 #include "filesel.h"
 #include "file_slot.h"
 #include "pico32x.h"
+#ifdef HW_WUP
+#include "cheevos.h"
+#endif
 #include "romext.h"
 
 #include <errno.h>
@@ -447,6 +450,10 @@ int LoadFile(int selection)
       return 0;
     }
 
+#ifdef HW_WUP
+    cheevos_set_game_path(filename);
+#endif
+
     /* game basename (for screenshot & save files) */
     sprintf(rom_filename,"32x/%s",filelist[selection].filename);
     int i = strlen(rom_filename) - 1;
@@ -493,6 +500,12 @@ int LoadFile(int selection)
 
   if (size > 0)
   {
+#ifdef HW_WUP
+    /* RetroAchievements: the file (not the CD of a cartridge in Mode 1) */
+    if (!cd_mode1)
+      cheevos_set_game_path(filename);
+#endif
+
     /* do not update game basename if a CD was loaded with a cartridge (Mode 1) */
     if (cd_mode1)
     {

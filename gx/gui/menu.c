@@ -1001,6 +1001,8 @@ static void cheevosmenu(void)
 
       case -1:
         GUI_DeleteMenu(m);
+        /* the client of rcheevos takes the new settings */
+        cheevos_settings_changed();
         return;
     }
 
@@ -5357,6 +5359,9 @@ void mainmenu(void)
         gxClearScreen((GXColor)BLACK);
         gxSetScreen();
 
+#ifdef HW_WUP
+        cheevos_reset();
+#endif
         if (pico32x_active)
         {
           /* 32X game (PicoDrive) */

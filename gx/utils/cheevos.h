@@ -42,6 +42,28 @@ int cheevos_login(const char *user, const char *password, char *msg, size_t msg_
 
 /* forgets the account (the token stays valid on the server until a new one) */
 void cheevos_logout(void);
+
+/* The achievements while playing (rcheevos, rc_client). All of them are
+   called from the main thread only. */
+
+/* at start, after the settings: logs in with the token kept */
+void cheevos_init(void);
+/* at exit */
+void cheevos_shutdown(void);
+/* the settings changed in the menu (account, ON/OFF, unofficial) */
+void cheevos_settings_changed(void);
+/* the file of the game just loaded (file_load.c) */
+void cheevos_set_game_path(const char *path);
+/* a game starts (reloadrom, before the cheats change its ROM) */
+void cheevos_game_start(void);
+/* the game was reset, or a state was loaded */
+void cheevos_reset(void);
+/* after each frame of the game */
+void cheevos_frame(void);
+/* in the menus, at each picture: the answers of the server */
+void cheevos_idle(void);
+/* over the game picture (wiiu_video.c, 640x480 coordinates) */
+void cheevos_draw(void);
 #endif
 
 #endif /* _CHEEVOS_H_ */

@@ -94,6 +94,7 @@ void wiiu_usb_unmount(void);
 /* threads (libogc LWP), on the core of the main thread */
 int wiiu_thread_create(void **handle, void *(*entry)(void *), void *arg);
 int wiiu_thread_join(void *handle, void **value);
+void *wiiu_thread_self(void);  /* the thread that calls it */
 
 /* the system font of the Wii U (TrueType), for the menus */
 int wiiu_system_font(const void **data, uint32_t *size);

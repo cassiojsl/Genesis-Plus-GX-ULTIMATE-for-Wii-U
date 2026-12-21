@@ -489,6 +489,12 @@ int wiiu_thread_create(void **handle, void *(*entry)(void *), void *arg)
   return 0;
 }
 
+/* the thread that calls it (to tell the main thread from the others) */
+void *wiiu_thread_self(void)
+{
+  return OSGetCurrentThread();
+}
+
 int wiiu_thread_join(void *handle, void **value)
 {
   wiiu_thread *t = (wiiu_thread *)handle;

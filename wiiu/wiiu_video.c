@@ -101,6 +101,7 @@
 #include "bezel.h"
 #include "cover.h"
 #include "coverindex.h"
+#include "cheevos.h"
 #include <sys/stat.h>
 #include <dirent.h>
 #include <coreinit/thread.h>
@@ -1229,6 +1230,9 @@ void gxSetScreen(void)
   UNLOCK();
   pump_events();
   gx_input_UpdateMenu();
+
+  /* RetroAchievements: the answers of the server while in the menus */
+  cheevos_idle();
 }
 
 /****************************************************************************
@@ -2443,6 +2447,9 @@ void wiiu_video_present(void)
         FONT_write(msg, 20, cap_fps_x, 40, 640, (GXColor)WHITE);
       }
     }
+
+    /* RetroAchievements: unlocks and messages */
+    cheevos_draw();
 
     LOCK();
     SDL_RenderPresent(renderer);
