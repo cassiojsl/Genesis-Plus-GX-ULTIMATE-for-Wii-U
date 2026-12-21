@@ -181,6 +181,9 @@ void (*reload)(void);
 static void ctrlmenu_cb(void);
 static void savemenu_cb(void);
 static void mainmenu_cb(void);
+#ifdef HW_WUP
+static void cheevos_cb(void);
+#endif
 
 /*****************************************************************************/
 /*  Generic Buttons data                                                     */
@@ -801,7 +804,7 @@ static gui_menu menu_cheevos =
   bg_list,
   {&action_cancel, &action_select},
   {&arrow_up,&arrow_down},
-  NULL
+  cheevos_cb
 };
 #endif
 
@@ -903,6 +906,23 @@ static void next_menu_music(char (*names)[BEZEL_NAME_MAX], int count)
  ****************************************************************************/
 
 /* the menu behind the keyboard */
+/* the tip at the right of the RetroAchievements page: how to open the list */
+static void cheevos_cb(void)
+{
+  const GXColor yellow = {0xff, 0xd0, 0x40, 0xff}, white = {0xff, 0xff, 0xff, 0xff};
+  const GXColor grey = {0xb0, 0xb0, 0xb8, 0xff};
+  int x = 396, y = 150, w = 230, h = 196;
+
+  gxDrawRectangle(x, y, w, h, 190, (GXColor){0x10, 0x10, 0x18, 0xff});
+  gxDrawRectangle(x, y, w, 3, 255, yellow);
+  FONT_writeCenter("Tip", 20, x, x + w, y + 34, yellow);
+  FONT_writeCenter("Press L3 while playing", 17, x, x + w, y + 72, white);
+  FONT_writeCenter("to see the achievements", 17, x, x + w, y + 96, white);
+  FONT_writeCenter("of the game", 17, x, x + w, y + 120, white);
+  FONT_writeCenter("GamePad or Pro Controller", 14, x, x + w, y + 158, grey);
+  FONT_writeCenter("(or View Achievements)", 14, x, x + w, y + 180, grey);
+}
+
 static void cheevos_redraw(void)
 {
   GUI_DrawMenu(&menu_cheevos);
