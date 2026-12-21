@@ -68,6 +68,7 @@
 #define DCStoreRangeNoSync wut_DCStoreRangeNoSync
 #define ICBlockInvalidate wut_ICBlockInvalidate
 #include <SDL.h>
+#include <SDL_syswm.h>
 #include <SDL_ttf.h>
 #include <SDL_image.h>
 #undef BOOL
@@ -100,6 +101,7 @@
 #include "bezel.h"
 #include "cover.h"
 #include "coverindex.h"
+#include "cheevos.h"
 #include <sys/stat.h>
 #include <dirent.h>
 #include <coreinit/thread.h>
@@ -1214,6 +1216,82 @@ void gxDrawTextureRepeat(gx_texture *texture, s32 x, s32 y, s32 w, s32 h, u8 alp
   UNLOCK();
 }
 
+/****************************************************************************
+ * Back from the config menu of Aroma (WiiUPluginLoaderBackend)
+ *
+ * That menu opens inside GX2SwapScanBuffers, so inside SDL_RenderPresent:
+ * the picture is shown again only once it is closed. It draws with OSScreen
+ * and, when it closes, puts back only part of the display set-up. In the
+ * menus of the app (swap interval 0: they keep their own pace) the picture
+ * then came out scrambled until HOME (while playing, swap interval 1, it
+ * did not). SDL has the same trouble when the app gets the foreground back
+ * and sets the swap interval 0 again then; here the scan buffers that SDL
+ * set (kept by the wrappers: -Wl,--wrap in Makefile.wiiu) and the swap
+ * interval are set again when showing a picture took that long.
+ ****************************************************************************/
+
+#include <gx2/display.h>
+#include <gx2/swap.h>
+#include <gx2/event.h>
+
+extern void __real_GX2SetTVBuffer(void *buffer, uint32_t size, GX2TVRenderMode mode,
+                                  GX2SurfaceFormat format, GX2BufferingMode buffering);
+extern void __real_GX2SetDRCBuffer(void *buffer, uint32_t size, GX2DrcRenderMode mode,
+                                   GX2SurfaceFormat format, GX2BufferingMode buffering);
+
+static struct
+{
+  int set;
+  void *buffer;
+  uint32_t size;
+  int mode, format, buffering;
+} scan_tv, scan_drc;
+
+void __wrap_GX2SetTVBuffer(void *buffer, uint32_t size, GX2TVRenderMode mode,
+                           GX2SurfaceFormat format, GX2BufferingMode buffering)
+{
+  scan_tv.set = 1;
+  scan_tv.buffer = buffer;
+  scan_tv.size = size;
+  scan_tv.mode = mode;
+  scan_tv.format = format;
+  scan_tv.buffering = buffering;
+  __real_GX2SetTVBuffer(buffer, size, mode, format, buffering);
+}
+
+void __wrap_GX2SetDRCBuffer(void *buffer, uint32_t size, GX2DrcRenderMode mode,
+                            GX2SurfaceFormat format, GX2BufferingMode buffering)
+{
+  scan_drc.set = 1;
+  scan_drc.buffer = buffer;
+  scan_drc.size = size;
+  scan_drc.mode = mode;
+  scan_drc.format = format;
+  scan_drc.buffering = buffering;
+  __real_GX2SetDRCBuffer(buffer, size, mode, format, buffering);
+}
+
+/* the picture is shown; when that took long (a menu was open in it), the
+   display is set up again for the next ones */
+static void present(void)
+{
+  uint64_t start = wiiu_time_us();
+
+  SDL_RenderPresent(renderer);
+  if ((wiiu_time_us() - start) > 250000)
+  {
+    GX2DrawDone();
+    if (scan_tv.set)
+      __real_GX2SetTVBuffer(scan_tv.buffer, scan_tv.size, (GX2TVRenderMode)scan_tv.mode,
+                            (GX2SurfaceFormat)scan_tv.format, (GX2BufferingMode)scan_tv.buffering);
+    if (scan_drc.set)
+      __real_GX2SetDRCBuffer(scan_drc.buffer, scan_drc.size, (GX2DrcRenderMode)scan_drc.mode,
+                             (GX2SurfaceFormat)scan_drc.format, (GX2BufferingMode)scan_drc.buffering);
+    /* as SDL does when it gets the foreground back */
+    GX2SetSwapInterval(GX2GetSwapInterval());
+  }
+}
+
 void gxClearScreen(GXColor color)
 {
   gxDrawRectangle(0, 0, vmode->fbWidth, vmode->efbHeight, 255, color);
@@ -1227,10 +1305,151 @@ void gxSetScreen(void)
   wiiu_asnd_idle();
   VIDEO_WaitVSync();
   LOCK();
-  SDL_RenderPresent(renderer);
+  present();
   UNLOCK();
   pump_events();
   gx_input_UpdateMenu();
+
+  /* RetroAchievements: the answers of the server while in the menus */
+  cheevos_idle();
+}
+
+/****************************************************************************
+ * Software keyboard of the Wii U (SDL draws it when the picture is shown,
+ * and gets the controllers from wiiu_wpad_scan and wiiu_drc_scan)
+ ****************************************************************************/
+
+static int keyboard_buttons_held(void)
+{
+  int chan;
+  if (wiiu_drc()->connected && wiiu_drc()->held)
+    return 1;
+  for (chan = 0; chan < 4; chan++)
+    if (wiiu_wpad(chan)->connected && wiiu_wpad(chan)->held)
+      return 1;
+  return 0;
+}
+
+static void keyboard_frame(void (*redraw)(void))
+{
+  wiiu_wpad_scan();
+  wiiu_drc_scan();
+  if (redraw)
+    redraw();
+  else
+    gxClearScreen((GXColor)BLACK);
+  VIDEO_WaitVSync();
+  LOCK();
+  SDL_RenderPresent(renderer);
+  UNLOCK();
+}
+
+/* frames until the keyboard is gone (its closing animation), 2 s at most */
+static void keyboard_wait_hidden(void (*redraw)(void))
+{
+  int i;
+  for (i = 0; (i < 120) && SDL_IsScreenKeyboardShown(window); i++)
+  {
+    keyboard_frame(redraw);
+    /* the keyboard moves on in the events of SDL (WIIU_SWKBD_Calc) */
+    SDL_PumpEvents();
+  }
+}
+
+int wiiu_keyboard(const char *hint, const char *initial, int password, char *out, int size,
+                  void (*redraw)(void))
+{
+  SDL_Event ev;
+  int len = 0, done = -1, wait, shown = 0, frames = 0;
+
+  if (!out || (size <= 0))
+    return 0;
+  out[0] = 0;
+
+  /* the end of the typing comes as a window manager event */
+  SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
+  SDL_EventState(SDL_TEXTINPUT, SDL_ENABLE);
+  pump_events();
+
+  /* a keyboard closed just before (the user name, then the password) is
+     still going away: the system does not open another one until it is
+     gone, and the typing would wait for it for ever */
+  keyboard_wait_hidden(redraw);
+
+  SDL_WiiUSetSWKBDShowWordSuggestions(SDL_FALSE);
+  SDL_WiiUSetSWKBDHintText(hint);
+  SDL_WiiUSetSWKBDInitialText(initial);
+  if (password)
+    SDL_WiiUSetSWKBDPasswordMode(SDL_WIIU_SWKBD_PASSWORD_MODE_FADE);
+  SDL_StartTextInput();
+
+  while (done < 0)
+  {
+    keyboard_frame(redraw);
+
+    /* the keyboard never came, or went away without OK nor Cancel: as
+       cancelled, the menu does not stay waiting for it */
+    if (SDL_IsScreenKeyboardShown(window))
+      shown = 1;
+    else if (shown || (++frames > 120))
+      break;
+
+    while (SDL_PollEvent(&ev))
+    {
+      switch (ev.type)
+      {
+        case SDL_QUIT:
+          shutdown();
+          SDL_Quit();
+          exit(0);
+
+        case SDL_TEXTINPUT:
+        {
+          /* the text comes in pieces, between OK_START and OK_FINISH */
+          int n = (int)strlen(ev.text.text);
+          if (len + n < size)
+          {
+            memcpy(out + len, ev.text.text, n);
+            len += n;
+            out[len] = 0;
+          }
+          break;
+        }
+
+        case SDL_SYSWMEVENT:
+          if (ev.syswm.msg && (ev.syswm.msg->subsystem == SDL_SYSWM_WIIU))
+          {
+            unsigned event = ev.syswm.msg->msg.wiiu.event;
+            if (event == SDL_WIIU_SYSWM_SWKBD_OK_START_EVENT)
+            {
+              len = 0;
+              out[0] = 0;
+            }
+            else if (event == SDL_WIIU_SYSWM_SWKBD_OK_FINISH_EVENT)
+              done = 1;
+            else if (event == SDL_WIIU_SYSWM_SWKBD_CANCEL_EVENT)
+              done = 0;
+          }
+          break;
+      }
+    }
+  }
+
+  SDL_StopTextInput();
+  /* gone before the next one (or the menu) */
+  keyboard_wait_hidden(redraw);
+  SDL_EventState(SDL_SYSWMEVENT, SDL_DISABLE);
+  if (done < 0)
+    done = 0;
+
+  /* the button that closed the keyboard (A, B) must not act in the menu:
+     wait for it to be released (one second at most) */
+  for (wait = 0; (wait < 60) && keyboard_buttons_held(); wait++)
+    keyboard_frame(redraw);
+
+  if (!done)
+    out[0] = 0;
+  return done;
 }
 
 /****************************************************************************
@@ -2346,8 +2565,11 @@ void wiiu_video_present(void)
       }
     }
 
+    /* RetroAchievements: unlocks and messages */
+    cheevos_draw();
+
     LOCK();
-    SDL_RenderPresent(renderer);
+    present();
     set_menu_view();
     UNLOCK();
   }
@@ -2392,7 +2614,7 @@ void gx_video_Init(void)
 
   gxClearScreen((GXColor)BLACK);
   LOCK();
-  SDL_RenderPresent(renderer);
+  present();
   UNLOCK();
 }
 

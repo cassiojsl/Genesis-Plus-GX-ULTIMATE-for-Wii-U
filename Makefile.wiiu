@@ -36,15 +36,20 @@ APP_TV_SPLASH	:=	$(TOPDIR)/wiiu/meta/splash_tv.png
 APP_DRC_SPLASH	:=	$(TOPDIR)/wiiu/meta/splash_drc.png
 
 CHDLIBDIR	:=	core/cd_hw/libchdr
+# RetroAchievements (gx/utils/cheevos.c): rcheevos, its HTTP requests and
+# callbacks driven by the main thread (RC_NO_THREADS)
+RCHEEVOSDIR	:=	wiiu/libs/rcheevos
 
 TARGET		:=	genplus_wiiu
 BUILD		:=	build_wiiu
 SOURCES		:=	core core/m68k core/z80 core/sound core/sound/tremor core/ntsc core/input_hw core/cd_hw core/cart_hw core/cart_hw/svp \
 			$(CHDLIBDIR)/src $(CHDLIBDIR)/deps/lzma-24.05/src $(CHDLIBDIR)/deps/zstd-1.5.6/lib/common $(CHDLIBDIR)/deps/zstd-1.5.6/lib/decompress \
-			wiiu/images gx gx/utils gx/gui gx/fileio gx/images gx/sounds wiiu wiiu/fonts
+			wiiu/images gx gx/utils gx/gui gx/fileio gx/images gx/sounds wiiu wiiu/fonts \
+			$(RCHEEVOSDIR)/src $(RCHEEVOSDIR)/src/rapi $(RCHEEVOSDIR)/src/rcheevos $(RCHEEVOSDIR)/src/rhash
 INCLUDES	:=	core wiiu/libs/libmocha/include core/m68k core/z80 core/sound core/sound/minimp3 core/sound/tremor core/ntsc core/input_hw core/cd_hw core/cart_hw core/cart_hw/svp \
 			$(CHDLIBDIR)/include $(CHDLIBDIR)/deps/lzma-24.05/include $(CHDLIBDIR)/deps/zstd-1.5.6/lib $(CHDLIBDIR)/deps/zstd-1.5.6/lib/common \
-			gx gx/utils gx/utils/wiidrc gx/gui gx/fileio gx/images gx/sounds wiiu
+			gx gx/utils gx/utils/wiidrc gx/gui gx/fileio gx/images gx/sounds wiiu \
+			$(RCHEEVOSDIR)/include $(RCHEEVOSDIR)/src
 
 # Wii files that drive the Wii hardware: replaced by wiiu/
 EXCLUDE		:=	gx_video.c gx_audio.c font.c vi_encoder.c xinput_usb.c usbpad_shim.c
@@ -57,11 +62,13 @@ MACHDEP		:=	-DGEKKO -DHW_RVL -DHW_WUP -D__WIIU__ -D__WUT__ -mcpu=750 -meabi -mha
 CFLAGS		:=	-O3 -ffunction-sections -fomit-frame-pointer -Wall -Wno-strict-aliasing -Wno-unused-but-set-variable \
 			$(MACHDEP) $(INCLUDE) \
 			-DMAXROMSIZE=15728640 -DUSE_LIBTREMOR -DUSE_LIBCHDR -DUSE_16BPP_RENDERING -DALT_RENDERER -DBLIP_INVERT \
-			-DCPU_IS_BIG_ENDIAN=1 -DWORDS_BIGENDIAN=1 -DHAVE_LROUND -DHAVE_STDINT_H -DHAVE_SYS_PARAM_H -DZ7_ST \
+			-DRC_NO_THREADS -DRC_DISABLE_LUA -DRC_CLIENT_SUPPORTS_HASH -DCPU_IS_BIG_ENDIAN=1 -DWORDS_BIGENDIAN=1 -DHAVE_LROUND -DHAVE_STDINT_H -DHAVE_SYS_PARAM_H -DZ7_ST \
 			-DM68K_OVERCLOCK_SHIFT=20 -DZ80_OVERCLOCK_SHIFT=20 -DUSE_DYNAMIC_ALLOC
 CXXFLAGS	:=	$(CFLAGS)
 ASFLAGS		:=	$(MACHDEP)
 LDFLAGS		=	-g $(MACHDEP) $(RPXSPECS) -Wl,-Map,$(notdir $*.map)
+# the scan buffers that SDL sets, kept to set them again (wiiu_video.c)
+LDFLAGS		+=	-Wl,--wrap=GX2SetTVBuffer,--wrap=GX2SetDRCBuffer
 
 # SDL2 + SDL2_ttf + SDL2_image from the devkitPro portlibs
 PKGCONF		:=	$(DEVKITPRO)/portlibs/wiiu/bin/powerpc-eabi-pkg-config

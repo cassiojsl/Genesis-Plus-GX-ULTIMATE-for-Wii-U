@@ -88,7 +88,11 @@ static size_t on_data(char *ptr, size_t size, size_t nmemb, void *user)
   return n;
 }
 
-int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
+/* a GET (post NULL) or a POST of post (application/x-www-form-urlencoded),
+   with the user agent ua (NULL: the one of the cover download); any_code:
+   the answer is kept whatever its HTTP status, else only with 200 */
+static int net_request(const char *url, const char *post, const char *ua, int any_code,
+                       unsigned char **data, size_t *len, size_t max)
 {
   CURL *c;
   CURLcode res;
@@ -129,7 +133,12 @@ int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
   curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
   curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
   curl_easy_setopt(c, CURLOPT_TIMEOUT, 60L);
-  curl_easy_setopt(c, CURLOPT_USERAGENT, "GenesisPlusGX-WiiU");
+  curl_easy_setopt(c, CURLOPT_USERAGENT, ua ? ua : "GenesisPlusGX-WiiU");
+  if (post)
+  {
+    curl_easy_setopt(c, CURLOPT_POSTFIELDS, post);
+    curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)strlen(post));
+  }
   curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_data);
   curl_easy_setopt(c, CURLOPT_WRITEDATA, &b);
   curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
@@ -146,7 +155,7 @@ int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
   curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
   curl_easy_cleanup(c);
 
-  if ((res != CURLE_OK) || (code != 200))
+  if ((res != CURLE_OK) || ((code != 200) && !any_code))
   {
     if (res == CURLE_ABORTED_BY_CALLBACK)
       snprintf(net_error, sizeof(net_error), "cancelled");
@@ -154,12 +163,25 @@ int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
       snprintf(net_error, sizeof(net_error), "curl %d: %s", (int)res, errbuf[0] ? errbuf : curl_easy_strerror(res));
     else
       snprintf(net_error, sizeof(net_error), "HTTP %ld", code);
-    wiiu_log("download: %s: %s", url, net_error);
+    wiiu_log("%s: %s: %s", post ? "post" : "download", url, net_error);
     free(b.data);
     /* the HTTP status (404: no such file), or -1 for a network error */
     return (res == CURLE_OK) ? (int)code : -1;
   }
+  if (code != 200)
+    snprintf(net_error, sizeof(net_error), "HTTP %ld", code);
   *data = b.data;
   *len = b.len;
-  return 200;
+  return (int)code;
+}
+
+int wiiu_net_get(const char *url, unsigned char **data, size_t *len, size_t max)
+{
+  return net_request(url, NULL, NULL, 0, data, len, max);
+}
+
+int wiiu_net_post(const char *url, const char *post, const char *ua,
+                  unsigned char **data, size_t *len, size_t max)
+{
+  return net_request(url, post, ua, 1, data, len, max);
 }

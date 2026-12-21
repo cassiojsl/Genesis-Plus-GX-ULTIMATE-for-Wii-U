@@ -82,6 +82,7 @@
 #define CONFIG_SIZE_BEFORE_PLACE ((offsetof(t_config, l_place) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_SCANLINES ((offsetof(t_config, scanlines) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_PERSYS ((offsetof(t_config, l_per_system) + 3) & ~3)
+#define CONFIG_SIZE_BEFORE_CHEEVOS ((offsetof(t_config, cheevos_enable) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_WIDE ((offsetof(t_config, h40_extra_columns) + 3) & ~3)
 #define CONFIG_SIZE_BEFORE_WIDE_ALPHA ((offsetof(t_config, h40_extra_columns_alpha) + 3) & ~3)
 
@@ -103,6 +104,7 @@ static int config_load(void)
         (size != CONFIG_SIZE_BEFORE_32X_SETTINGS) && (size != CONFIG_SIZE_BEFORE_32X_FRAMESKIP) &&
         (size != CONFIG_SIZE_BEFORE_Z80_AUTO_OC) && (size != CONFIG_SIZE_BEFORE_PLACE) &&
         (size != CONFIG_SIZE_BEFORE_SCANLINES) && (size != CONFIG_SIZE_BEFORE_PERSYS) &&
+        (size != CONFIG_SIZE_BEFORE_CHEEVOS) &&
         (size != CONFIG_SIZE_BEFORE_WIDE) && (size != CONFIG_SIZE_BEFORE_WIDE_ALPHA))
     {
       fclose(fp);
@@ -206,6 +208,27 @@ static int config_load(void)
           config.l_place_sys[sys] = config.l_place;
       }
     }
+    /* RetroAchievements: off and logged out in files from before them */
+    if (size < (long)(offsetof(t_config, cheevos_token) + sizeof(config.cheevos_token)))
+    {
+      config.cheevos_enable = 0;
+      config.cheevos_notify = 1;
+      config.cheevos_unofficial = 0;
+      memset(config.cheevos_user, 0, sizeof(config.cheevos_user));
+      memset(config.cheevos_token, 0, sizeof(config.cheevos_token));
+    }
+    if (config.cheevos_enable > 1) config.cheevos_enable = 0;
+    if (config.cheevos_notify > 1) config.cheevos_notify = 1;
+    if (config.cheevos_unofficial > 1) config.cheevos_unofficial = 0;
+    config.cheevos_user[sizeof(config.cheevos_user) - 1] = 0;
+    config.cheevos_token[sizeof(config.cheevos_token) - 1] = 0;
+    if (!config.cheevos_user[0] || !config.cheevos_token[0])
+    {
+      /* half a login is no login */
+      memset(config.cheevos_user, 0, sizeof(config.cheevos_user));
+      memset(config.cheevos_token, 0, sizeof(config.cheevos_token));
+    }
+
     /* 32X settings: the defaults set before for older files, else checked */
     pico32x_config_check();
 
@@ -379,6 +402,13 @@ void config_default(void)
   config.autocrop_scale = AUTOCROP_SCALE_SMOOTH;
   memset(config.bezel, 0, sizeof(config.bezel));
   strcpy(config.bezel, BEZEL_DEFAULT); /* the bezel built into the emulator */
+
+  /* RetroAchievements: off and logged out */
+  config.cheevos_enable     = 0;
+  config.cheevos_notify     = 1;
+  config.cheevos_unofficial = 0;
+  memset(config.cheevos_user, 0, sizeof(config.cheevos_user));
+  memset(config.cheevos_token, 0, sizeof(config.cheevos_token));
 
   /* menu options */
   memset(config.menu_music, 0, sizeof(config.menu_music));
