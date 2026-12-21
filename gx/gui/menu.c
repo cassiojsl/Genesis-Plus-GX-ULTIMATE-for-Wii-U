@@ -1046,8 +1046,8 @@ static void cheevosmenu(void)
 
 enum { PREF_CD_LEDS = 9, PREF_FPS, PREF_ANALOG, PREF_TIMEOUT, PREF_CALIB, PREF_COVERS, PREF_ALLFILES, PREF_PERSYS, PREF_UPDATE, PREF_CHEEVOS };
 
-/* The rows of the menu on the Wii U have their own order: Download Covers
-   and RetroAchievements first, Device Per System under ROM Load Device (only with SD + USB). The
+/* The rows of the menu on the Wii U have their own order: Check for Updates,
+   Download Covers and RetroAchievements first, Device Per System under ROM Load Device (only with SD + USB). The
    code of prefmenu keeps the rows by their own number (items_prefs); the menu
    shows a copy of them in this order (prefs_view), and prefs_order says which
    row each place is. */
@@ -1057,8 +1057,8 @@ static int prefs_order[sizeof(items_prefs) / sizeof(items_prefs[0])];
 static void prefs_layout(gui_menu *m)
 {
   int n = 0, i;
-  prefs_order[n++] = PREF_COVERS;
   prefs_order[n++] = PREF_UPDATE;
+  prefs_order[n++] = PREF_COVERS;
   prefs_order[n++] = PREF_CHEEVOS;
   for (i = 0; i <= 3; i++)
     prefs_order[n++] = i;
