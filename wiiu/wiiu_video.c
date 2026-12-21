@@ -1265,11 +1265,23 @@ static void keyboard_frame(void (*redraw)(void))
   UNLOCK();
 }
 
+/* frames until the keyboard is gone (its closing animation), 2 s at most */
+static void keyboard_wait_hidden(void (*redraw)(void))
+{
+  int i;
+  for (i = 0; (i < 120) && SDL_IsScreenKeyboardShown(window); i++)
+  {
+    keyboard_frame(redraw);
+    /* the keyboard moves on in the events of SDL (WIIU_SWKBD_Calc) */
+    SDL_PumpEvents();
+  }
+}
+
 int wiiu_keyboard(const char *hint, const char *initial, int password, char *out, int size,
                   void (*redraw)(void))
 {
   SDL_Event ev;
-  int len = 0, done = -1, wait;
+  int len = 0, done = -1, wait, shown = 0, frames = 0;
 
   if (!out || (size <= 0))
     return 0;
@@ -1279,6 +1291,11 @@ int wiiu_keyboard(const char *hint, const char *initial, int password, char *out
   SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
   SDL_EventState(SDL_TEXTINPUT, SDL_ENABLE);
   pump_events();
+
+  /* a keyboard closed just before (the user name, then the password) is
+     still going away: the system does not open another one until it is
+     gone, and the typing would wait for it for ever */
+  keyboard_wait_hidden(redraw);
 
   SDL_WiiUSetSWKBDShowWordSuggestions(SDL_FALSE);
   SDL_WiiUSetSWKBDHintText(hint);
@@ -1290,6 +1307,13 @@ int wiiu_keyboard(const char *hint, const char *initial, int password, char *out
   while (done < 0)
   {
     keyboard_frame(redraw);
+
+    /* the keyboard never came, or went away without OK nor Cancel: as
+       cancelled, the menu does not stay waiting for it */
+    if (SDL_IsScreenKeyboardShown(window))
+      shown = 1;
+    else if (shown || (++frames > 120))
+      break;
 
     while (SDL_PollEvent(&ev))
     {
@@ -1333,7 +1357,11 @@ int wiiu_keyboard(const char *hint, const char *initial, int password, char *out
   }
 
   SDL_StopTextInput();
+  /* gone before the next one (or the menu) */
+  keyboard_wait_hidden(redraw);
   SDL_EventState(SDL_SYSWMEVENT, SDL_DISABLE);
+  if (done < 0)
+    done = 0;
 
   /* the button that closed the keyboard (A, B) must not act in the menu:
      wait for it to be released (one second at most) */
