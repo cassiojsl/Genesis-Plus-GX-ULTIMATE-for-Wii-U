@@ -1,5 +1,9 @@
 # Genesis Plus GX ULTIMATE for Wii U
 
+<div align="center">
+  <img src="./gx/images/Main_logo.png" alt="Genesis Plus GX ULTIMATE" />
+</div>
+<br>
 A native Wii U app that emulates the Sega Mega Drive / Genesis, Sega CD, 32X, Master System, Game Gear and SG-1000. It is a port of Genesis Plus GX ULTIMATE to the Wii U, with some new features.
 
 [Genesis Plus GX ULTIMATE](https://github.com/VrepliroidV/GenesisPlusGX-ULTIMATE), by VrepliroidV, is a modified version of [Genesis Plus GX](https://github.com/ekeeke/Genesis-Plus-GX) (Eke-Eke) for the Wii. It adds Sega 32X and Sega CD 32X games (.cue/.bin, .iso, .chd, with the disc read ahead in the background; through [PicoDrive](https://github.com/irixxxx/picodrive), whose code is in `picodrive/`, see [picodrive/README.gx.md](picodrive/README.gx.md)), Paprium (chip code from [Genesis Plus GX PUNCHiUM](https://github.com/pav1388/Genesis-Plus-GX-PUNCHiUM), in `core/cart_hw/punchium.c`, its music read from MP3 or OGG files in a `paprium` folder next to the ROM), PNG bezels, Auto Crop, automatic overclock (main and Sega CD 68k, Z80 of the 8-bit games, 32X CPUs), per-game settings and menu music with a mini player.
